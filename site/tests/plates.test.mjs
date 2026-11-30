@@ -22,6 +22,32 @@ import { dirname, join, basename } from 'node:path';
 const here = dirname(fileURLToPath(import.meta.url));
 const PLATES_DIR = join(here, '..', 'assets', 'plates');
 const SNIPPETS_DIR = join(here, 'snippets');
+const CATALOG_DIR = join(here, '..', 'atlas', 'catalog');
+
+// The published set, as the site publishes it: the catalogs named in
+// index.json, minus plates with "hidden": true. Hidden plates get their
+// "Try this" line when they are re-enabled (see site/README.md).
+function visiblePlateIds() {
+  const index = JSON.parse(readFileSync(join(CATALOG_DIR, 'index.json'), 'utf8'));
+  const names = Array.isArray(index.catalogs) && index.catalogs.length
+    ? index.catalogs
+    : ['neurons', 'plasticity', 'htm', 'tbt'];
+  const ids = new Set();
+  for (const name of names) {
+    const path = join(CATALOG_DIR, `${name}.json`);
+    let file;
+    try {
+      file = JSON.parse(readFileSync(path, 'utf8'));
+    } catch {
+      continue;
+    }
+    for (const p of file.plates || []) {
+      if (!p.hidden) ids.add(p.id);
+    }
+  }
+  return ids;
+}
+const VISIBLE_PLATES = visiblePlateIds();
 
 // ---------------------------------------------------------------------------
 // Minimal fake DOM
@@ -392,6 +418,13 @@ async function checkPlate(platePath) {
     !ui._animated || ui._players.length > 0 || ui._lives.length > 0,
     `${id}: plate calls ui.animate without also creating a ui.player or ui.live`,
   );
+
+  // Every published plate has a "Try this" line built with the shared
+  // ui.tryThis. Hidden plates are not published and get theirs when they are
+  // re-enabled (see site/README.md).
+  if (VISIBLE_PLATES.has(id)) {
+    assert.ok(ui._tryThis.length > 0, `${id}: no ui.tryThis call`);
+  }
 
   // Every ui.code function returns a non-empty string.
   assert.ok(ui._code.length > 0, `${id}: no ui.code snippet`);

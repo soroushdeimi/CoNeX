@@ -8,8 +8,9 @@ Runs the real CoNeX classes:
 
 Writes site/tests/golden/learning_numenta.json.
 
-Run:
-    /Users/soroushdeimi/Desktop/myprojects/.conex-site-venv/bin/python scripts/site/golden_learning_numenta.py
+Run from the repository root, with CoNeX importable (pip install -e . or
+PYTHONPATH=.):
+    python scripts/site/golden_learning_numenta.py
 """
 
 import json

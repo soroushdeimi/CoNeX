@@ -1,19 +1,21 @@
 """Run every generated CoNeX code snippet and report PASS/FAIL.
 
 Each plate's "CoNeX code" box is written to site/tests/snippets/<id>.py by
-site/tests/plates.test.mjs. This script runs each one with the CoNeX venv
-python in a subprocess (60 s limit) and prints PASS/FAIL per file with the last
-error line. Exits 1 if any snippet fails.
+site/tests/plates.test.mjs. This script runs each one in a subprocess (60 s
+limit) with the interpreter that runs the script itself, and prints PASS/FAIL
+per file with the last error line. Exits 1 if any snippet fails.
 
-Run:
-    /Users/soroushdeimi/Desktop/myprojects/.conex-site-venv/bin/python scripts/site/check_snippets.py
+Run from the repository root, with CoNeX importable (pip install -e . or
+PYTHONPATH=.):
+    python scripts/site/check_snippets.py
+Use --python PATH to run the snippets with a different interpreter.
 """
 
+import argparse
 import os
 import subprocess
 import sys
 
-VENV_PY = "/Users/soroushdeimi/Desktop/myprojects/.conex-site-venv/bin/python"
 TIMEOUT = 60
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,6 +28,11 @@ def last_error_line(output):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--python", default=sys.executable,
+                        help="interpreter used to run the snippets (default: the one running this script)")
+    args = parser.parse_args()
+
     if not os.path.isdir(SNIPPETS):
         print(f"snippets dir not found: {SNIPPETS}")
         return 1
@@ -40,7 +47,7 @@ def main():
         path = os.path.join(SNIPPETS, name)
         try:
             proc = subprocess.run(
-                [VENV_PY, path],
+                [args.python, path],
                 capture_output=True,
                 text=True,
                 timeout=TIMEOUT,

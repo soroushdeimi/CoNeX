@@ -92,6 +92,7 @@ export function mount(root, ui) {
   }
 
   // --- hero (membrane patch) ---
+  ui.tryThis(figures, 'Try this: lower <var>g</var><sub>K</sub> from 36 to 20 mS/cm2 and watch the spike widen (0.93 → 1.18 ms at 0 mV) and the rate climb (70 → 85 Hz at I = 10 uA/cm2).');
   const hero = ui.hero(figures, { height: 340 });
 
   // --- rolling plots (below the hero, linked by the shared xRange) ---

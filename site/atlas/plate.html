@@ -30,7 +30,7 @@
 
   <script type="module">
     import ui from '../assets/js/ui.js';
-    import { loadCatalogs } from '../assets/js/catalog.js';
+    import { loadCatalogs, loadAllPlates } from '../assets/js/catalog.js';
 
     const params = new URLSearchParams(location.search);
     const id = params.get('id');
@@ -58,6 +58,17 @@
       root.appendChild(box);
     }
 
+    // A plate that exists in a catalog but is not published (hidden, or in a
+    // "later" catalog): a short note, not an error.
+    function showNotPublished(title) {
+      const box = document.createElement('div');
+      box.className = 'error-box';
+      box.innerHTML = `<h2>This plate is not published yet</h2>` +
+        `<p>${title ? `The plate <code>${title}</code> is in the pipeline; it will appear in a later release.` : ''}</p>` +
+        `<p><a href="index.html">Back to the atlas</a></p>`;
+      root.appendChild(box);
+    }
+
     async function load() {
       if (!id) {
         showError('No plate id given. Use <code>plate.html?id=&lt;id&gt;</code>.');
@@ -74,6 +85,13 @@
           .flatMap((c) => c.plates.map((p) => ({ ...p, area: c.area, areaTitle: c.title })))
           .find((p) => p.id === id);
         if (!entry) {
+          // Not in the published catalogs: hidden, or in a "later" catalog.
+          const all = await loadAllPlates();
+          const unpublished = all.find((p) => p.id === id);
+          if (unpublished) {
+            showNotPublished(unpublished.title);
+            return;
+          }
           showError(`No plate with id <code>${id}</code> was found in the catalogs.`);
           return;
         }

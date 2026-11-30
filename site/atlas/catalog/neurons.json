@@ -60,6 +60,7 @@
     },
     {
       "id": "neuron-kwta",
+      "hidden": true,
       "title": "k-winners-take-all",
       "summary": "A group with InherentNoise and KWTA: the raster before and after k-winners inhibition.",
       "level": "advanced",

@@ -68,7 +68,7 @@
 
   <script type="module">
     import ui from '../assets/js/ui.js';
-    import { loadCatalogs } from '../assets/js/catalog.js';
+    import { loadCatalogs, loadCatalogIndex } from '../assets/js/catalog.js';
 
     const themeBtn = document.getElementById('theme-toggle');
     function syncThemeBtn() {
@@ -87,14 +87,16 @@
     const startPath = document.getElementById('start-path');
 
     const catalogs = await loadCatalogs();
+    const index = await loadCatalogIndex();
 
-    // "Start here": first intro plate of each area, in area order.
-    const starters = catalogs
-      .map((c) => ({ plate: c.plates.find((p) => p.level === 'intro') || c.plates[0], catalog: c }))
-      .filter((s) => s.plate);
+    // "Start here": the explicit list from catalog/index.json, in that order.
+    const byId = new Map(catalogs.flatMap((c) => c.plates.map((p) => [p.id, p])));
+    const starters = (Array.isArray(index && index.start_here) ? index.start_here : [])
+      .map((id) => byId.get(id))
+      .filter(Boolean);
     if (starters.length) {
       startWrap.hidden = false;
-      starters.forEach(({ plate: p }, i) => {
+      starters.forEach((p, i) => {
         if (i) {
           const arrow = document.createElement('span');
           arrow.className = 'arrow';
@@ -112,11 +114,12 @@
       });
     }
 
-    // Compact category jump row, directly under the search box.
+    // Compact category jump row, directly under the search box: one link per
+    // published area.
     const areaJump = document.getElementById('area-jump');
-    if (starters.length) {
+    if (catalogs.length) {
       areaJump.hidden = false;
-      for (const { catalog: c } of starters) {
+      for (const c of catalogs) {
         const a = document.createElement('a');
         a.className = 'area-jump-link';
         a.href = `#${c.area}`;

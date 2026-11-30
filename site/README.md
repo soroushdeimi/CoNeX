@@ -37,6 +37,27 @@ node site/tests/check_layout.mjs 1440    # desktop width
 
 Set `CHROME_BIN` to point at a different Chrome if needed.
 
+## Publishing plates
+
+The atlas publishes only the catalogs named in `atlas/catalog/index.json`
+under `"catalogs"`; the `"later"` list holds area catalogs that are kept in
+the repo but not loaded. A single plate can be hidden inside a published
+catalog with `"hidden": true` in its catalog entry (see `neuron-kwta` in
+`neurons.json`): `assets/js/catalog.js` drops hidden plates, so they stay out
+of the grid, search, jump row, rules table, pager and start-here, while
+`plate.html?id=<hidden id>` shows a short "not published yet" note instead of
+an error.
+
+To publish a plate again, move its catalog from `later` to `catalogs`, or
+remove `hidden: true` from its entry.
+
+The "Start here" route is the explicit `start_here` list in
+`atlas/catalog/index.json`, in that order.
+
+The "Try this" line is required for every published plate
+(`tests/plates.test.mjs` checks it against the published set). Hidden plates
+get theirs when they are re-enabled.
+
 ## Add a plate
 
 A plate is one ES module in `assets/plates/<id>.js` plus one entry in the

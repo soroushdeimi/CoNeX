@@ -4,8 +4,9 @@ Builds small CoNeX networks with the real classes, runs them, and writes
 site/tests/golden/tbt.json. The JS models in site/assets/js/models/tbt.js
 must reproduce these numbers.
 
-Run:
-    /Users/soroushdeimi/Desktop/myprojects/.conex-site-venv/bin/python scripts/site/golden_tbt.py
+Run from the repository root, with CoNeX importable (pip install -e . or
+PYTHONPATH=.):
+    python scripts/site/golden_tbt.py
 """
 
 import json

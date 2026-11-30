@@ -6,8 +6,9 @@ with float64 and writes site/tests/golden/hh.json. The JS mirror
 (site/assets/js/models/hh.js) is compared against these at 1e-6 mV for v and
 1e-9 for the gates.
 
-Run from the worktree root so the local conex (with HH) is used:
-    PYTHONPATH=<worktree> /Users/soroushdeimi/Desktop/myprojects/.conex-site-venv/bin/python scripts/site/golden_hh.py
+Run from the repository root, with CoNeX importable (pip install -e . or
+PYTHONPATH=.):
+    python scripts/site/golden_hh.py
 """
 
 import json

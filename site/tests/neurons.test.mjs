@@ -435,6 +435,56 @@ test('voltage homeostasis matches golden v and exhaustion traces', () => {
   traceClose(exhTrace, S.homeostasis_voltage.exhaustion);
 });
 
+// The plate's default regime: with I_base 55 pA (above the LIF rheobase) both
+// modes keep firing and stay bounded. The voltage rule is an undamped
+// integrator, so its target must sit just below threshold; this test pins that
+// the chosen default (target -52.5 mV) does not silence or run away.
+function mulberry32(seed) {
+  let s = seed >>> 0;
+  return function next() {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t ^ (t >>> 14)) >>> 0) / 4294967296);
+  };
+}
+function plateHomeostasis(type, opts, I_base, I_amp, steps) {
+  const p = { R: 0.5, tau: 20.0, threshold: -50.0, v_reset: -55.0, v_rest: -70.0 };
+  const size = 8, dt = 0.1;
+  const vs = new Array(size).fill(p.v_rest);
+  const thresholds = new Array(size).fill(p.threshold);
+  const hos = type === 'activity'
+    ? Array.from({ length: size }, () => makeActivityHomeostasis(opts))
+    : Array.from({ length: size }, () => makeVoltageHomeostasis(opts));
+  const rng = { next: mulberry32(1) };
+  let iteration = 0, spikes = 0, vmax = -Infinity, vmin = Infinity;
+  for (let i = 0; i < steps; i++) {
+    iteration++;
+    for (let j = 0; j < size; j++) {
+      const I = I_base + rng.next() * I_amp;
+      const pj = type === 'activity' ? { ...p, threshold: thresholds[j] } : p;
+      const r = lifStep({ v: vs[j] }, pj, I, dt);
+      vs[j] = r.v;
+      if (r.spike) spikes++;
+      if (type === 'activity') thresholds[j] = hos[j].step(r.spike, thresholds[j], iteration);
+      else vs[j] = hos[j].step(vs[j]);
+      vmax = Math.max(vmax, vs[j]); vmin = Math.min(vmin, vs[j]);
+    }
+  }
+  return { rate: spikes / (size * (steps * dt / 1000)), vmax, vmin };
+}
+test('homeostasis defaults: activity mode keeps firing and the threshold stays bounded', () => {
+  const r = plateHomeostasis('activity',
+    { activity_rate: 1, window_size: 1000, updating_rate: 0.2, decay_rate: 1.0 }, 55, 10, 10000);
+  assert.ok(r.rate > 0, `activity default should fire, got ${r.rate} Hz`);
+  assert.ok(r.vmax < 0, `activity default v must stay below 0 mV, got ${r.vmax}`);
+});
+test('homeostasis defaults: voltage mode keeps firing and v stays bounded (no runaway)', () => {
+  const r = plateHomeostasis('voltage', { target_voltage: -52.5, eta_ip: 0.001 }, 55, 10, 10000);
+  assert.ok(r.rate > 0, `voltage default should fire, got ${r.rate} Hz`);
+  assert.ok(r.vmax < 0, `voltage default v must stay below 0 mV (no runaway), got ${r.vmax}`);
+});
+
 // --- Physiological cases (Gerstner Table 6.1 units) ---
 // The golden physiological networks are built with dtype=torch.float64, so the JS
 // (float64) mirror matches to ~1e-12 mV. Tolerance 1e-6 mV is far below any

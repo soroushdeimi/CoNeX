@@ -97,6 +97,15 @@ test('splashActive: 0.5 ms model-time window after a spike', () => {
   assert.equal(splashActive(10, null, 0.5), false, 'no spike -> inactive');
 });
 
+// The ELIF plate's first frame: v starts at v_rest, which is below v_reset, so
+// the old test (v <= v_reset) misreported "splashing". splashActive is driven by
+// the last spike time, so with no spike yet it is false even though v < v_reset.
+test('splashActive: first frame (v_rest < v_reset, no spike) is not splashing', () => {
+  const v_rest = -70, v_reset = -55;
+  assert.ok(v_rest < v_reset, 'precondition: v_rest is below v_reset');
+  assert.equal(splashActive(0, null, 0.5), false, 'no spike yet -> not splashing');
+});
+
 test('lifNarration: three regimes driven by the real flows (hand-computed)', () => {
   const p = { R: 0.5, tau: 20, v_rest: -70, threshold: -50 };
   // just spiked -> reset line

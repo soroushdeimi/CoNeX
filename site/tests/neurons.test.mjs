@@ -168,6 +168,18 @@ test('lifRateAnalytic is 0 at/below rheobase and positive above', () => {
   assert.ok(lifRateAnalytic(p, ir + 0.1) > 0);
 });
 
+// The LIF plate's default (I=65 pA) fires: v_ss = v_rest + R*I = -37.5 mV is
+// above the -50 mV threshold, so the steady-state line sits above the firing
+// range and the v plot must include it in its y-range to be visible.
+test('LIF plate default: v_ss is above threshold and the neuron fires', () => {
+  const p = { R: 0.5, tau: 20.0, threshold: -50.0, v_reset: -55.0, v_rest: -70.0 };
+  const I = 65.0;
+  const vss = p.v_rest + p.R * I;
+  assert.ok(vss > p.threshold, `v_ss ${vss} should be above threshold ${p.threshold}`);
+  const r = simulate('lif', p, I, 1000, 0.1, p.v_rest);
+  assert.ok(r.spikes.some(Boolean), 'default LIF should fire');
+});
+
 // --- ELIF ---
 test('elifStep matches golden elif_step trace', () => {
   const p = S.elif_step.params;

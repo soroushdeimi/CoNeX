@@ -51,6 +51,94 @@ test('SimpleSTDP replays the golden weight and trace trajectory', () => {
   replayStdp(golden.stdp, M.stdpDw);
 });
 
+// Replay one isolated pairing (pre at t_pre, post at t_post, then a gap) and
+// return the final weight, mirroring the plate's step() math.
+function replayPairing(p, tPre, tPost, steps) {
+  let w = p.w0, preT = 0, postT = 0;
+  for (let t = 0; t < steps; t++) {
+    const preS = t === tPre ? 1 : 0;
+    const postS = t === tPost ? 1 : 0;
+    preT = M.stepTrace(preT, preS, { tau_s: p.tau_s, dt: p.dt });
+    postT = M.stepTrace(postT, postS, { tau_s: p.tau_s, dt: p.dt });
+    w += M.stdpDw({
+      weights: [w], pre_spike: [preS], post_spike: [postS], pre_trace: [preT], post_trace: [postT],
+      a_plus: p.a_plus, a_minus: p.a_minus, w_min: p.w_min, w_max: p.w_max,
+      positive_bound: p.positive_bound, negative_bound: p.negative_bound,
+    })[0];
+  }
+  return w;
+}
+
+test('STDP dt sweep: pre before post potentiates, post before pre depresses (golden)', () => {
+  const g = golden.stdp_sweep;
+  const p = g.params;
+  for (const dt of g.dts) {
+    const tPre = dt >= 0 ? 0 : -dt;
+    const tPost = dt >= 0 ? dt : 0;
+    const steps = Math.max(tPre, tPost) + p.gap_ms;
+    const w1 = replayPairing(p, tPre, tPost, steps);
+    const r = g.results[String(dt)];
+    assert.ok(Math.abs(w1 - r.w1) <= 1e-6, `w1 mismatch at dt=${dt}: ${w1} vs ${r.w1}`);
+    assert.ok(Math.abs((w1 - p.w0) - r.dw) <= 1e-6, `dw mismatch at dt=${dt}`);
+    // the sign follows the pairing order, not the magnitude
+    if (dt > 0) assert.ok(r.dw > 0, `dt=${dt} must potentiate`);
+    if (dt < 0) assert.ok(r.dw < 0, `dt=${dt} must depress`);
+  }
+  // the size decays with |dt| on each side
+  assert.ok(Math.abs(g.results['5'].dw) > Math.abs(g.results['10'].dw) > Math.abs(g.results['20'].dw) > Math.abs(g.results['40'].dw), 'LTP side must decay with |dt|');
+  assert.ok(Math.abs(g.results['-5'].dw) > Math.abs(g.results['-10'].dw) > Math.abs(g.results['-20'].dw) > Math.abs(g.results['-40'].dw), 'LTD side must decay with |dt|');
+});
+
+// Replay the plate's live protocol (one pairing every `period` ms, post shifted
+// by `offset`) and compare the full weight trajectory against the golden.
+function replayProtocol(g) {
+  const p = g.params;
+  let w = p.w0, preT = 0, postT = 0;
+  const steps = g.pre_spikes.length;
+  for (let t = 0; t < steps; t++) {
+    const preS = g.pre_spikes[t];
+    const postS = g.post_spikes[t];
+    preT = M.stepTrace(preT, preS, { tau_s: p.tau_s, dt: p.dt });
+    postT = M.stepTrace(postT, postS, { tau_s: p.tau_s, dt: p.dt });
+    w += M.stdpDw({
+      weights: [w], pre_spike: [preS], post_spike: [postS], pre_trace: [preT], post_trace: [postT],
+      a_plus: p.a_plus, a_minus: p.a_minus, w_min: p.w_min, w_max: p.w_max,
+      positive_bound: p.positive_bound, negative_bound: p.negative_bound,
+    })[0];
+    assert.ok(Math.abs(w - g.weights[t]) <= 1e-6, `weight mismatch at step ${t}`);
+  }
+  return w;
+}
+
+test('STDP plate protocol: offset > 0 ends above the initial weight (golden)', () => {
+  const g = golden.stdp_protocol_pos;
+  const w = replayProtocol(g);
+  assert.ok(w > g.params.w0, 'pre before post must potentiate the weight');
+  // the change must be visible, not a hair's breadth (a_minus = 1.05 * a_plus)
+  assert.ok(w - g.params.w0 > 0.02, `potentiation too small: ${w - g.params.w0}`);
+});
+
+test('STDP plate protocol: offset < 0 ends below the initial weight (golden)', () => {
+  const g = golden.stdp_protocol_neg;
+  const w = replayProtocol(g);
+  assert.ok(w < g.params.w0, 'post before pre must depress the weight');
+  // the change must be visible, not a hair's breadth (a_minus = 1.05 * a_plus)
+  assert.ok(g.params.w0 - w > 0.02, `depression too small: ${g.params.w0 - w}`);
+});
+
+test('stdpPairingSpikes places the post spike at the offset, pre at the period', () => {
+  const { pre, post } = M.stdpPairingSpikes(0, { period: 200, offset: 10 });
+  assert.equal(pre, 1);
+  assert.equal(post, 0);
+  assert.equal(M.stdpPairingSpikes(10, { period: 200, offset: 10 }).post, 1);
+  assert.equal(M.stdpPairingSpikes(200, { period: 200, offset: 10 }).pre, 1);
+  // negative offset: the post spike leads the pre spike (post at t=190, pre at t=200)
+  assert.equal(M.stdpPairingSpikes(190, { period: 200, offset: -10 }).post, 1);
+  assert.equal(M.stdpPairingSpikes(200, { period: 200, offset: -10 }).pre, 1);
+  // no post spike before the first pairing
+  assert.equal(M.stdpPairingSpikes(5, { period: 200, offset: -10 }).post, 0);
+});
+
 test('SimpleiSTDP alpha equals 2*rho*tau_s/1000 and replays the golden weights', () => {
   const i = golden.istdp;
   assert.ok(close(M.istdpAlpha({ rho: i.params.rho, tau_s: i.params.tau_s }), i.alpha));
@@ -154,6 +242,197 @@ test('encoders reject a non-integer time_window', () => {
   assert.throws(() => M.simplePoisson([0.5], { time_window: 2.5, ratio: 0.5 }), /time_window/);
   assert.throws(() => M.poisson([0.5], { time_window: 0, ratio: 0.5 }), /time_window/);
   assert.throws(() => M.intensity2Latency([0.5], { time_window: -1 }), /time_window/);
+});
+
+// --- plate reconstruction: the spikes must reproduce the pattern (enc-poisson) ---
+
+// The plate's 16x16 "7" pattern, values in [0,1] (mirrors enc-poisson.js pattern16).
+function pattern16() {
+  const img = new Array(256).fill(0);
+  for (let x = 0; x < 16; x++) { img[2 * 16 + x] = 1.0; img[3 * 16 + x] = 0.6; }
+  for (let y = 2; y < 14; y++) {
+    const x = Math.floor(13 - (y - 2) * 0.8);
+    img[y * 16 + x] = 1.0;
+    if (x + 1 < 16) img[y * 16 + x + 1] = 0.6;
+  }
+  return img;
+}
+const corr = (a, b) => {
+  const n = a.length;
+  const ma = a.reduce((s, x) => s + x, 0) / n;
+  const mb = b.reduce((s, x) => s + x, 0) / n;
+  let num = 0, da = 0, db = 0;
+  for (let i = 0; i < n; i++) { num += (a[i] - ma) * (b[i] - mb); da += (a[i] - ma) ** 2; db += (b[i] - mb) ** 2; }
+  return num / Math.sqrt(da * db);
+};
+
+// Rate codes: the per-pixel spike count over the run must reproduce the pattern.
+// Threshold r > 0.9 measured from the Python library at time_window=100, seed=42,
+// ratio=5/30: SimplePoisson 0.9594, Poisson 0.9956 (scripts/site/golden_plasticity.py
+// encoders, torch.manual_seed(42)).
+test('SimplePoisson: spike-count map correlates with the pattern (r > 0.9)', () => {
+  const img = pattern16();
+  const out = M.simplePoisson(img, { time_window: 100, ratio: 5 / 30, seed: 42 });
+  const r = corr(img, M.spikeCounts(out, 256, 100));
+  assert.ok(r > 0.9, `count map corr ${r.toFixed(4)} <= 0.9`);
+});
+
+test('Poisson: spike-count map correlates with the pattern (r > 0.9)', () => {
+  const img = pattern16();
+  const out = M.poisson(img, { time_window: 100, ratio: 5 / 30, seed: 42 });
+  const r = corr(img, M.spikeCounts(out, 256, 100));
+  assert.ok(r > 0.9, `count map corr ${r.toFixed(4)} <= 0.9`);
+});
+
+// Rate codes: a zero-intensity pixel never spikes.
+test('SimplePoisson: zero-intensity pixels never spike', () => {
+  const img = pattern16();
+  const out = M.simplePoisson(img, { time_window: 100, ratio: 5 / 30, seed: 42 });
+  const counts = M.spikeCounts(out, 256, 100);
+  for (let i = 0; i < 256; i++) if (img[i] === 0) assert.equal(counts[i], 0, `zero pixel ${i} spiked`);
+});
+
+test('Poisson: zero-intensity pixels never spike', () => {
+  const img = pattern16();
+  const out = M.poisson(img, { time_window: 100, ratio: 5 / 30, seed: 42 });
+  const counts = M.spikeCounts(out, 256, 100);
+  for (let i = 0; i < 256; i++) if (img[i] === 0) assert.equal(counts[i], 0, `zero pixel ${i} spiked`);
+});
+
+// Latency code: the count is uniform (every pixel spikes once), so the pattern
+// lives in the first-spike time. Reconstruct brighter = earlier and correlate.
+// Measured from the Python library: r = 1.0000 at time_window=100.
+test('Intensity2Latency: first-spike-time map correlates with the pattern (r > 0.99)', () => {
+  const img = pattern16();
+  const T = 100;
+  const out = M.intensity2Latency(img, { time_window: T });
+  const first = M.firstSpikeTimes(out, 256, T);
+  const recon = first.map((f) => (f >= T ? 0 : (T - f) / T)); // earlier -> brighter
+  const r = corr(img, recon);
+  assert.ok(r > 0.99, `first-spike-time corr ${r.toFixed(4)} <= 0.99`);
+});
+
+// Latency code: a brighter pixel spikes earlier than a dimmer one.
+test('Intensity2Latency: brighter pixels spike earlier than dimmer ones', () => {
+  const img = pattern16();
+  const T = 100;
+  const first = M.firstSpikeTimes(M.intensity2Latency(img, { time_window: T }), 256, T);
+  const bright = 2 * 16 + 0;   // intensity 1.0
+  const dim = 3 * 16 + 0;      // intensity 0.6
+  assert.ok(first[bright] < first[dim], `bright ${first[bright]} not earlier than dim ${first[dim]}`);
+});
+
+// Latency code: a zero-intensity pixel is the weakest, so it spikes last (latest
+// latency). This is the CoNeX/BindsNET behaviour (default threshold = min_val = 0,
+// so 0 is not "below" threshold); it is NOT "never spikes".
+test('Intensity2Latency: zero-intensity pixel spikes at the last step (latest latency)', () => {
+  const img = pattern16();
+  const T = 100;
+  const first = M.firstSpikeTimes(M.intensity2Latency(img, { time_window: T }), 256, T);
+  const zero = 0; // top-left corner is black
+  assert.equal(img[zero], 0);
+  assert.equal(first[zero], T - 1, `zero pixel first-spike ${first[zero]} != last step ${T - 1}`);
+});
+
+// Intensity2Latency threshold: at 0 (library default) every zero pixel spikes at
+// the last step; at 0.01 no zero pixel spikes. Both compared to the golden.
+test('Intensity2Latency threshold=0: all zero pixels spike at the last step (golden)', () => {
+  const e = golden.encoders;
+  const img = e.image;
+  const T = e.params.time_window;
+  const out = M.intensity2Latency(img, { time_window: T, threshold: 0.0 });
+  assert.ok(out.every((x, i) => Boolean(x) === (e.intensity2latency_thr0[i] !== 0)), 'thr0 != golden');
+  const first = M.firstSpikeTimes(out, 256, T);
+  for (let i = 0; i < 256; i++) if (img[i] === 0) assert.equal(first[i], T - 1, `zero pixel ${i} first-spike ${first[i]} != ${T - 1}`);
+});
+
+test('Intensity2Latency threshold=0.01: no zero pixel spikes (golden)', () => {
+  const e = golden.encoders;
+  const img = e.image;
+  const T = e.params.time_window;
+  const out = M.intensity2Latency(img, { time_window: T, threshold: 0.01 });
+  assert.ok(out.every((x, i) => Boolean(x) === (e.intensity2latency_thr001[i] !== 0)), 'thr001 != golden');
+  const counts = M.spikeCounts(out, 256, T);
+  for (let i = 0; i < 256; i++) if (img[i] === 0) assert.equal(counts[i], 0, `zero pixel ${i} spiked`);
+});
+
+// --- hero: flash state and the "spikes so far" map (enc-poisson) ---
+
+test('flashIntensity: full at the spike, decays to 0 over the duration', () => {
+  assert.equal(M.flashIntensity(100, 100, 150), 1, 'full at the spike time');
+  assert.ok(M.flashIntensity(175, 100, 150) > 0 && M.flashIntensity(175, 100, 150) < 1, 'mid-decay');
+  assert.equal(M.flashIntensity(250, 100, 150), 0, 'gone after the duration');
+  assert.equal(M.flashIntensity(99, 100, 150), 0, '0 before the spike');
+});
+
+test('accumulatedMap count: builds the per-pixel count up to tNow', () => {
+  // 2 pixels, 4 steps: pixel 0 spikes at t=0,2; pixel 1 at t=1,3
+  const spikes = [
+    true, false,
+    false, true,
+    true, false,
+    false, true,
+  ];
+  assert.deepEqual(M.accumulatedMap(spikes, 2, 4, 4, 'count'), [2, 2], 'full run');
+  assert.deepEqual(M.accumulatedMap(spikes, 2, 4, 2, 'count'), [1, 1], 'up to t=2');
+  assert.deepEqual(M.accumulatedMap(spikes, 2, 4, 0, 'count'), [0, 0], 't=0 is empty');
+});
+
+test('accumulatedMap latency: earlier first-spike is brighter, later spikes ignored', () => {
+  // 2 pixels, 4 steps: pixel 0 first spikes at t=0, pixel 1 at t=3
+  const spikes = [
+    true, false,
+    false, false,
+    false, false,
+    false, true,
+  ];
+  const acc = M.accumulatedMap(spikes, 2, 4, 4, 'latency');
+  assert.ok(acc[0] > acc[1], `earlier (${acc[0]}) should be brighter than later (${acc[1]})`);
+  assert.equal(acc[0], 1, 'first spike at t=0 -> brightest');
+  // a pixel that has not spiked yet is 0
+  assert.equal(M.accumulatedMap(spikes, 2, 4, 1, 'latency')[1], 0, 'not yet spiked -> 0');
+});
+
+// The hero flashes a pixel only when it spikes. For the Poisson rate codes a
+// zero-intensity pixel never spikes, so every flashed pixel has intensity > 0:
+// the spikes are on the pattern by construction.
+test('Poisson encoders: every flashed pixel has intensity > 0 (spikes on the pattern)', () => {
+  const img = pattern16();
+  const T = 100;
+  for (const spikes of [
+    M.simplePoisson(img, { time_window: T, ratio: 5 / 30, seed: 42 }),
+    M.poisson(img, { time_window: T, ratio: 5 / 30, seed: 42 }),
+  ]) {
+    for (let t = 0; t < T; t++) {
+      for (let i = 0; i < 256; i++) {
+        if (spikes[t * 256 + i]) assert.ok(img[i] > 0, `pixel ${i} (intensity ${img[i]}) flashed at t=${t}`);
+      }
+    }
+  }
+});
+
+// --- pixel <-> raster-row mapping (enc-poisson) ---
+
+test('pixel (r,c) maps to raster row r*16+c and back', () => {
+  for (const [r, c] of [[0, 0], [2, 5], [15, 15], [7, 0]]) {
+    const i = M.pixelIndex(r, c, 16);
+    assert.equal(i, r * 16 + c, `pixelIndex(${r},${c}) = ${i} != ${r * 16 + c}`);
+    const [rr, cc] = M.pixelRC(i, 16);
+    assert.equal(rr, r);
+    assert.equal(cc, c);
+  }
+});
+
+// A spike at pixel (r,c) lands on raster row r*16+c: the spark origin (pixelRC)
+// and the raster row (pixelIndex) must agree for the same pixel.
+test('a firing pixel drives its raster row and spark origin from the same index', () => {
+  const [r, c] = [4, 9];
+  const i = M.pixelIndex(r, c, 16);
+  const [pr, pc] = M.pixelRC(i, 16);
+  assert.equal(pr, r, 'spark origin row != pixel row');
+  assert.equal(pc, c, 'spark origin col != pixel col');
+  // raster row is the flat pixel index, matching the model's row-major layout
+  assert.equal(i, r * 16 + c);
 });
 
 // --- dendritic inputs (all compared against the golden) ---

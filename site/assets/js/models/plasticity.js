@@ -89,6 +89,58 @@ export function poisson(img, { time_window, ratio, seed = 0 } = {}) {
   return out;
 }
 
+// Row-major pixel index <-> (row, col) for a width x width image.
+// The raster row and the spark origin both use this mapping.
+export const pixelIndex = (r, c, width) => r * width + c;
+export const pixelRC = (i, width) => [Math.floor(i / width), i % width];
+
+// Per-pixel spike count over a full (non-periodic) run. spikes is flat
+// [time_window * n], row-major (time first); returns length-n counts.
+export function spikeCounts(spikes, n, time_window) {
+  const counts = new Array(n).fill(0);
+  for (let t = 0; t < time_window; t++) {
+    for (let i = 0; i < n; i++) if (spikes[t * n + i]) counts[i]++;
+  }
+  return counts;
+}
+
+// Per-pixel first-spike time over a full run; time_window means "never spiked".
+export function firstSpikeTimes(spikes, n, time_window) {
+  const first = new Array(n).fill(time_window);
+  for (let t = 0; t < time_window; t++) {
+    for (let i = 0; i < n; i++) if (spikes[t * n + i] && first[i] === time_window) first[i] = t;
+  }
+  return first;
+}
+
+// Flash intensity (0..1) of a pixel that spiked at tSpikeMs, sampled at tNowMs.
+// Full at the spike, decaying linearly to 0 over durationMs; 0 before the spike.
+export function flashIntensity(tNowMs, tSpikeMs, durationMs) {
+  if (tNowMs < tSpikeMs) return 0;
+  const f = 1 - (tNowMs - tSpikeMs) / durationMs;
+  return f <= 0 ? 0 : f;
+}
+
+// The "spikes so far" map the hero builds up over the run, up to model time tNow.
+// mode 'count' (rate codes): per-pixel spike count in [0, tNow).
+// mode 'latency': per-pixel first-spike time so far, normalised so earlier is
+// brighter (1 - t/T); a pixel that has not spiked yet is 0.
+export function accumulatedMap(spikes, n, time_window, tNow, mode) {
+  const out = new Array(n).fill(0);
+  const hi = Math.min(tNow, time_window);
+  for (let t = 0; t < hi; t++) {
+    for (let i = 0; i < n; i++) {
+      if (!spikes[t * n + i]) continue;
+      if (mode === 'latency') {
+        if (out[i] === 0) out[i] = 1 - t / time_window; // first spike only
+      } else {
+        out[i]++;
+      }
+    }
+  }
+  return out;
+}
+
 // quantile with linear interpolation, matching torch.quantile default
 export function quantile(values, q) {
   const xs = [...values].sort((a, b) => a - b);
@@ -140,6 +192,15 @@ export function stepTrace(trace, spike, { tau_s, spike_scale = 1.0, dt } = {}) {
   if (tau_s <= 0) throw new Error(`tau_s must be > 0, got ${tau_s}`);
   const updated = trace + spike * spike_scale;
   return updated - (updated / tau_s) * dt;
+}
+
+// One pre/post pairing per `period` ms: pre fires at t = 0, period, 2*period,
+// the post spike is shifted by `offset` ms (offset > 0: post after pre ->
+// potentiation; offset < 0: post before pre -> depression).
+export function stdpPairingSpikes(t, { period, offset }) {
+  const pre = t % period === 0 ? 1 : 0;
+  const post = (t - offset) % period === 0 && t >= offset ? 1 : 0;
+  return { pre, post };
 }
 
 // --- weight bounds (conex/behaviors/synapses/learning.py) ---

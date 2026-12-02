@@ -267,15 +267,20 @@ test('aelifStep matches golden aelif_step trace (v and omega)', () => {
   assert.deepEqual(r.spikes, S.aelif_step.spikes);
 });
 
-test('aelifNarration: adaptation vs input, driven by the real quantities (hand-computed)', () => {
-  const p = { R: 0.5, tau: 20, v_rest: -70, threshold: 0 };
+test('aelifNarration: reports the real dv/dt direction, naming the cause when falling', () => {
+  const p = { R: 0.5, tau: 20, v_rest: -70, threshold: 0, delta: 2, theta_rh: -50 };
   const I = 65;
   // just spiked -> reset line
   assert.equal(aelifNarration({ v: -55, omega: 5, p, I, splashing: true }), 'threshold crossed: spike, reset to v_reset');
-  // w below I -> input wins -> rises
-  assert.equal(aelifNarration({ v: -60, omega: 10, p, I, splashing: false }), 'input beats adaptation: v rises toward threshold');
-  // w above I -> adaptation wins -> pulled down
+  // v well below threshold, w below I: drive+leak+exp > 0 -> rising
+  //   drive=0.5*(65-10)=27.5, leak=-10, exp~0.01 -> +17.5
+  assert.equal(aelifNarration({ v: -60, omega: 10, p, I, splashing: false }), 'input beats adaptation and leak: v rises toward threshold');
+  // v below threshold but w above I: falling, and adaptation is the cause
+  //   drive=0.5*(65-80)=-7.5, leak=-10, exp~0.01 -> -17.5, and omega>I
   assert.equal(aelifNarration({ v: -60, omega: 80, p, I, splashing: false }), 'adaptation w exceeds input: v is pulled down, firing slows');
+  // v near threshold, w below I: falling, but the LEAK is the cause (not adaptation)
+  //   drive=0.5*(65-60)=2.5, leak=-18, exp~0.74 -> -14.8, and omega<=I
+  assert.equal(aelifNarration({ v: -52, omega: 60, p, I, splashing: false }), 'leak pulls v back toward rest: v falls below threshold');
 });
 
 test('AELIF: N live steps equal the precomputed run bit-for-bit', () => {

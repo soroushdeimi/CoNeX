@@ -288,14 +288,20 @@ export function elifNarration({ v, p, I, splashing }) {
 }
 
 // AELIF hero narration, driven by the real quantities. While splashing it reports
-// the reset; otherwise it compares the adaptation current (R*w) to the input
-// (R*I): the net drive is R*(I - w), so when w exceeds I the adaptation pulls v
-// down and firing slows.
+// the reset; otherwise it reports the sign of the actual dv/dt (the same
+// sub-threshold + input terms aelifStep integrates), so "v rises" is true exactly
+// when the voltage is rising. When v is falling it names the cause: if the
+// adaptation current R*w exceeds the input R*I the adaptation is pulling v down
+// (firing slows); otherwise the leak (v_rest - v) is pulling v back to rest.
 export function aelifNarration({ v, omega, p, I, splashing }) {
   if (splashing) return 'threshold crossed: spike, reset to v_reset';
+  const drive = p.R * (I - omega);
+  const leak = p.v_rest - v;
+  const rising = drive + leak + p.delta * Math.exp((v - p.theta_rh) / p.delta) > 0;
+  if (rising) return 'input beats adaptation and leak: v rises toward threshold';
   return omega > I
     ? 'adaptation w exceeds input: v is pulled down, firing slows'
-    : 'input beats adaptation: v rises toward threshold';
+    : 'leak pulls v back toward rest: v falls below threshold';
 }
 
 // Homeostasis hero narration, driven by the real group rate vs the target. For

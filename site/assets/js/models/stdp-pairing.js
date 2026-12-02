@@ -64,12 +64,22 @@ export function sweepOffsetAt(k) {
   return SWEEP_OFFSETS[((k % SWEEP_OFFSETS.length) + SWEEP_OFFSETS.length) % SWEEP_OFFSETS.length];
 }
 
+// The read-out at a pairing's second spike: the firing spike reads the OTHER
+// neuron's trace, and dw is the model's actual weight change for that step.
+// Returns null when the second spike has not happened yet.
+export function readoutAt(history, secondSpikeT) {
+  if (!Array.isArray(history) || secondSpikeT < 0 || secondSpikeT >= history.length) return null;
+  const r = history[secondSpikeT];
+  if (r.postS && !r.preS) return { t: secondSpikeT, kind: 'post', trace: r.preT, dw: r.dw };
+  if (r.preS && !r.postS) return { t: secondSpikeT, kind: 'pre', trace: r.postT, dw: r.dw };
+  if (r.preS && r.postS) return { t: secondSpikeT, kind: 'both', trace: r.preT, dw: r.dw };
+  return null;
+}
+
 // The pairing-timeline state: given model time t, the model history (an array
 // of {t, preT, postT, w, preS, postS, dw} entries, one per step, history[i].t
 // === i), the pairing's pre-spike center, and its offset, return the ticks,
-// the dt label, and the read-out point. The read-out is set at the second
-// spike of the pair: the firing spike reads the OTHER neuron's trace, and dw is
-// the model's actual weight change for that step.
+// the dt label, and the read-out point.
 export function pairingTimelineState(t, history, { center, offset, windowMs = PAIR_WINDOW_MS } = {}) {
   if (!Array.isArray(history) || !history.length) return null;
   const preT = center;
@@ -78,13 +88,7 @@ export function pairingTimelineState(t, history, { center, offset, windowMs = PA
   const windowStart = center - windowMs;
   const windowEnd = center + windowMs;
   const secondSpikeT = center + Math.max(0, offset);
-  let readout = null;
-  if (t >= secondSpikeT && secondSpikeT < history.length) {
-    const r = history[secondSpikeT];
-    if (r.postS && !r.preS) readout = { t: secondSpikeT, kind: 'post', trace: r.preT, dw: r.dw };
-    else if (r.preS && !r.postS) readout = { t: secondSpikeT, kind: 'pre', trace: r.postT, dw: r.dw };
-    else if (r.preS && r.postS) readout = { t: secondSpikeT, kind: 'both', trace: r.preT, dw: r.dw };
-  }
+  const readout = t >= secondSpikeT ? readoutAt(history, secondSpikeT) : null;
   return { preT, postT, dt, windowStart, windowEnd, readout };
 }
 

@@ -113,6 +113,28 @@ export function mount(root, ui) {
     return P.pairingTimelineState(t, hist, { center, offset: off, windowMs: WIN });
   }
 
+  // A two-line label in a light background box, top-left at (bx, by).
+  function labelBox(bx, by, lines, color, dim, muted) {
+    const ctx = hero.ctx;
+    ctx.font = '13px system-ui, sans-serif';
+    const pad = 6, lh = 17;
+    let wMax = 0;
+    for (const ln of lines) wMax = Math.max(wMax, ctx.measureText(ln).width);
+    const bw = wMax + pad * 2, bh = lines.length * lh + pad * 2;
+    bx = Math.max(6, Math.min(hero.width - bw - 6, bx));
+    by = Math.max(6, Math.min(hero.height - bh - 6, by));
+    ctx.save();
+    if (dim) ctx.globalAlpha = 0.45;
+    ctx.fillStyle = ui.color('paper');
+    ctx.strokeStyle = muted; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(bx, by, bw, bh, 4) : ctx.rect(bx, by, bw, bh);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = color; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    lines.forEach((ln, i) => ctx.fillText(ln, bx + pad, by + pad + i * lh));
+    ctx.restore();
+  }
+
   function drawHero() {
     const ctx = hero.ctx, W = hero.width, H = hero.height;
     const c1 = ui.color('c1'), c2 = ui.color('c2'), c3 = ui.color('c3');
@@ -123,66 +145,113 @@ export function mount(root, ui) {
     if (!tl) return;
     const { preT: preSpikeT, postT: postSpikeT, dt, windowStart, windowEnd, readout } = tl;
     const span = windowEnd - windowStart;
-    const mL = 14, mR = 14;
+    // left margin holds the neuron circles + synapse; the time axis starts after it
+    const mL = 110, mR = 14;
     const sx = (tt) => mL + ((tt - windowStart) / span) * (W - mL - mR);
     const inWin = (tt) => tt >= windowStart && tt <= windowEnd;
 
-    // lane geometry
-    const preY = 52, postY = 140, traceH = 44;
+    // lane geometry: line at y, trace band y+10 .. y+10+traceH
+    const preY = 70, postY = 150, traceH = 40;
+    const traceTop = (y) => y + 10, traceBot = (y) => y + 10 + traceH;
 
-    // --- time cursor ---
-    if (inWin(t)) {
-      ctx.strokeStyle = ink; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(sx(t), 44); ctx.lineTo(sx(t), 204); ctx.stroke();
-      ctx.fillStyle = ink;
-      ctx.beginPath(); ctx.moveTo(sx(t), 44); ctx.lineTo(sx(t) - 4, 37); ctx.lineTo(sx(t) + 4, 37); ctx.closePath(); ctx.fill();
+    // --- cumulative readout (top) ---
+    const dwTotal = w - state.w0;
+    const cumLabel = `w = ${P.fmt4(w)}   Δw since start = ${dwTotal >= 0 ? '+' : ''}${P.fmt4(dwTotal)}`;
+    ctx.fillStyle = ink; ctx.font = '13px system-ui, sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(cumLabel, ui.fitText(ctx, cumLabel, mL, W, 'left'), 8);
+
+    // --- fast-forward label while skipping the quiet gap ---
+    if (ff) {
+      ctx.fillStyle = muted; ctx.font = '12px system-ui, sans-serif';
+      ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+      ctx.fillText('fast-forward ⏩', W - mR, 8);
     }
 
-    // --- lanes, traces, spike ticks ---
-    const lane = (y, color, traceKey, label) => {
+    // --- neuron circles + synapse in the left margin (out of the time axis) ---
+    const cx = 40, r = 9;
+    const sw = A.stdpSynapsePx(w, state.w_min, state.w_max);
+    const wFrac = state.w_max > state.w_min ? (w - state.w_min) / (state.w_max - state.w_min) : 0.5;
+    // synapse line between the circles: thickness + opacity follow w
+    ctx.save();
+    ctx.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.min(1, wFrac));
+    ctx.fillStyle = c3;
+    ctx.fillRect(cx - sw / 2, preY, sw, postY - preY);
+    ctx.restore();
+    // circles
+    for (const [y, color, name] of [[preY, c1, 'pre'], [postY, c2, 'post']]) {
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.arc(cx, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = ink; ctx.font = '12px system-ui, sans-serif';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(name, cx + r + 5, y);
+    }
+    // "w = …" next to the synapse (4 s.f.)
+    ctx.fillStyle = ink; ctx.font = '12px system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillText(`w = ${P.fmt4(w)}`, cx, postY + r + 6);
+    // the Δw pop next to the synapse (c5 potentiate, c4 depress)
+    if (readout) {
+      const popAge = t - readout.t;
+      if (popAge < 40) {
+        ctx.fillStyle = readout.dw >= 0 ? c5 : c4;
+        ctx.font = '13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.fillText(`${readout.dw >= 0 ? '+' : ''}${P.fmt4(readout.dw)}`, cx, preY - r - 4);
+      }
+    }
+
+    // --- lanes + traces (real model values, up to the cursor) ---
+    const i0 = Math.max(0, Math.ceil(windowStart));
+    const i1 = Math.min(hist.length - 1, Math.floor(Math.min(windowEnd, t)));
+    const lane = (y, color, traceKey) => {
       ctx.strokeStyle = muted; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(mL, y); ctx.lineTo(W - mR, y); ctx.stroke();
-      ctx.fillStyle = color; ctx.font = '12px system-ui, sans-serif';
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText(label, mL, y - 10);
-      // trace under the lane (real model values, up to the cursor)
-      const i0 = Math.max(0, Math.ceil(windowStart));
-      const i1 = Math.min(hist.length - 1, Math.floor(Math.min(windowEnd, t)));
       if (i1 >= i0) {
         ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.85;
         ctx.beginPath();
         for (let i = i0; i <= i1; i++) {
           const r = hist[i];
-          const x = sx(r.t), yy = y + 8 + (1 - r[traceKey]) * traceH;
+          const x = sx(r.t), yy = traceTop(y) + (1 - r[traceKey]) * traceH;
           i === i0 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
         }
         ctx.stroke(); ctx.globalAlpha = 1;
       }
-      // spike ticks
-      for (let i = i0; i <= i1; i++) {
-        const r = hist[i];
-        if (traceKey === 'preT' ? r.preS : r.postS) {
-          ctx.strokeStyle = color; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(sx(r.t), y - 12); ctx.lineTo(sx(r.t), y + 12); ctx.stroke();
-        }
-      }
     };
-    lane(preY, c1, 'preT', 'pre');
-    lane(postY, c2, 'postT', 'post');
+    lane(preY, c1, 'preT');
+    lane(postY, c2, 'postT');
 
-    // --- synapse bar between the lanes at the pre spike (thickness + opacity = w) ---
-    const sw = A.stdpSynapsePx(w, state.w_min, state.w_max);
-    const wFrac = state.w_max > state.w_min ? (w - state.w_min) / (state.w_max - state.w_min) : 0.5;
-    if (inWin(preSpikeT)) {
+    // --- upcoming spikes (before the pair arrives): faint dashed ticks + a top
+    // line naming what to expect ---
+    const upcomingTick = (spikeT, y, color) => {
+      if (spikeT <= t || !inWin(spikeT)) return;
+      const x = sx(spikeT);
       ctx.save();
-      ctx.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.min(1, wFrac));
-      ctx.fillStyle = c3;
-      ctx.fillRect(sx(preSpikeT) - sw / 2, preY, sw, postY - preY);
+      ctx.setLineDash([3, 3]); ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.5;
+      ctx.beginPath(); ctx.moveTo(x, y - 16); ctx.lineTo(x, traceBot(y)); ctx.stroke();
       ctx.restore();
+    };
+    upcomingTick(preSpikeT, preY, c1);
+    upcomingTick(postSpikeT, postY, c2);
+    if (preSpikeT > t || postSpikeT > t) {
+      const parts = [];
+      if (preSpikeT > t) parts.push(`pre at ${preSpikeT} ms`);
+      if (postSpikeT > t) parts.push(`post at ${postSpikeT} ms`);
+      const upLabel = `next: ${parts.join(', ')}`;
+      ctx.fillStyle = muted; ctx.font = '12px system-ui, sans-serif';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.fillText(upLabel, ui.fitText(ctx, upLabel, mL, W, 'left'), 26);
     }
 
-    // --- Δt double-arrow between the pre and post ticks ---
-    const ay = 30;
+    // --- spike ticks: the most visible thing on the lanes (full lane height, 3px) ---
+    const tick = (y, color, fired) => {
+      ctx.strokeStyle = color; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(sx(y === preY ? preSpikeT : postSpikeT), y - 16); ctx.lineTo(sx(y === preY ? preSpikeT : postSpikeT), traceBot(y)); ctx.stroke();
+    };
+    if (inWin(preSpikeT) && t >= preSpikeT) tick(preY, c1);
+    if (inWin(postSpikeT) && t >= postSpikeT) tick(postY, c2);
+
+    // --- Δt double-arrow between the two ticks, at the height between the lanes ---
+    const ay = (traceBot(preY) + postY) / 2;
     if (inWin(preSpikeT) && inWin(postSpikeT) && preSpikeT !== postSpikeT) {
       const x0 = sx(Math.min(preSpikeT, postSpikeT)), x1 = sx(Math.max(preSpikeT, postSpikeT));
       ctx.strokeStyle = ink; ctx.lineWidth = 1;
@@ -195,69 +264,75 @@ export function mount(root, ui) {
       }
     }
     const dtLabel = `Δt = t_post − t_pre = ${dt >= 0 ? '+' : ''}${dt} ms`;
-    ctx.fillStyle = ink; ctx.font = '12px ui-monospace, monospace';
+    ctx.fillStyle = ink; ctx.font = '12px system-ui, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-    ctx.fillText(dtLabel, ui.fitText(ctx, dtLabel, W / 2, W, 'center'), ay - 4);
+    ctx.fillText(dtLabel, ui.fitText(ctx, dtLabel, (sx(preSpikeT) + sx(postSpikeT)) / 2, W, 'center'), ay - 4);
 
     // --- read-out: the second spike reads the OTHER trace ---
-    if (readout && inWin(readout.t)) {
-      const rx = sx(readout.t);
-      const ry = readout.kind === 'post' ? preY : postY; // dot on the OTHER trace
-      const ryTrace = ry + 8 + (1 - readout.trace) * traceH;
+    const drawReadout = (ro, dim) => {
+      if (!ro || !inWin(ro.t)) return;
+      const rx = sx(ro.t);
+      const ry = ro.kind === 'post' ? preY : postY; // dot on the OTHER trace
+      const ryTrace = traceTop(ry) + (1 - ro.trace) * traceH;
       ctx.save();
+      if (dim) ctx.globalAlpha = 0.45;
       ctx.setLineDash([4, 3]); ctx.strokeStyle = ink; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(rx, 44); ctx.lineTo(rx, 204); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(rx, 34); ctx.lineTo(rx, traceBot(postY)); ctx.stroke();
       ctx.restore();
-      ctx.fillStyle = readout.kind === 'post' ? c1 : c2;
+      ctx.save();
+      if (dim) ctx.globalAlpha = 0.45;
+      ctx.fillStyle = ro.kind === 'post' ? c1 : c2;
       ctx.beginPath(); ctx.arc(rx, ryTrace, 4, 0, Math.PI * 2); ctx.fill();
-      // the Δw pop, two distinct colours (c5 potentiate, c4 depress), top-right
-      // so it never collides with the centred Δt label
-      const popAge = t - readout.t;
-      if (popAge < 40) {
-        ctx.fillStyle = readout.dw >= 0 ? c5 : c4;
-        ctx.font = '12px ui-monospace, monospace'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
-        const pop = `${readout.dw >= 0 ? '+' : ''}${P.fmt4(readout.dw)}`;
-        ctx.fillText(pop, W - mR, 46);
-      }
-    }
-
-    // --- read-out label with the real numbers (two lines so it fits at 390 px) ---
-    if (readout) {
+      ctx.restore();
       let l1, l2;
-      if (readout.kind === 'post') {
-        l1 = `post spike reads pre_trace = ${P.fmt4(readout.trace)}`;
-        l2 = `Δw = +a₊·${P.fmt4(readout.trace)} = ${readout.dw >= 0 ? '+' : ''}${P.fmt4(readout.dw)}`;
-      } else if (readout.kind === 'pre') {
-        l1 = `pre spike reads post_trace = ${P.fmt4(readout.trace)}`;
-        l2 = `Δw = −a₋·${P.fmt4(readout.trace)} = ${P.fmt4(readout.dw)}`;
+      if (ro.kind === 'post') {
+        l1 = `post spike reads pre_trace = ${P.fmt4(ro.trace)}`;
+        l2 = `Δw = a+·${P.fmt4(ro.trace)} = ${ro.dw >= 0 ? '+' : ''}${P.fmt4(ro.dw)}`;
+      } else if (ro.kind === 'pre') {
+        l1 = `pre spike reads post_trace = ${P.fmt4(ro.trace)}`;
+        l2 = `Δw = −a−·${P.fmt4(ro.trace)} = ${P.fmt4(ro.dw)}`;
       } else {
         l1 = 'pre and post fire together';
-        l2 = `Δw = ${readout.dw >= 0 ? '+' : ''}${P.fmt4(readout.dw)}`;
+        l2 = `Δw = ${ro.dw >= 0 ? '+' : ''}${P.fmt4(ro.dw)}`;
       }
-      ctx.fillStyle = ink; ctx.font = '11px ui-monospace, monospace';
-      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-      ctx.fillText(l1, ui.fitText(ctx, l1, mL, W, 'left'), 224);
-      ctx.fillText(l2, ui.fitText(ctx, l2, mL, W, 'left'), 240);
+      // fixed top-right panel; the dot + dashed line point to it
+      labelBox(W - mR - 250, 34, [l1, l2], ink, dim, muted);
+    };
+    // the previous pairing's readout, dimmed, until the current update arrives
+    // (its dot is out of the window, so it is shown as a fixed box, not at a dot)
+    if (!readout) {
+      const j = preSpikeT / PERIOD;
+      const prevCenter = preSpikeT - PERIOD;
+      const prevOff = state.sweep ? P.sweepOffsetAt(j - 1) : state.offset;
+      const prevRo = P.readoutAt(hist, prevCenter + Math.max(0, prevOff));
+      if (prevRo) {
+        let l1, l2;
+        if (prevRo.kind === 'post') {
+          l1 = `post spike read pre_trace = ${P.fmt4(prevRo.trace)}`;
+          l2 = `Δw = a+·${P.fmt4(prevRo.trace)} = ${prevRo.dw >= 0 ? '+' : ''}${P.fmt4(prevRo.dw)}`;
+        } else if (prevRo.kind === 'pre') {
+          l1 = `pre spike read post_trace = ${P.fmt4(prevRo.trace)}`;
+          l2 = `Δw = −a−·${P.fmt4(prevRo.trace)} = ${P.fmt4(prevRo.dw)}`;
+        } else {
+          l1 = 'pre and post fired together';
+          l2 = `Δw = ${prevRo.dw >= 0 ? '+' : ''}${P.fmt4(prevRo.dw)}`;
+        }
+        labelBox(W - mR - 250, 34, [l1, l2], ink, true, muted);
+      }
     }
-
-    // --- fast-forward label while skipping the quiet gap ---
-    if (ff) {
-      ctx.fillStyle = muted; ctx.font = '11px system-ui, sans-serif';
-      ctx.textAlign = 'right'; ctx.textBaseline = 'top';
-      ctx.fillText('fast-forward ⏩', W - mR, 6);
-    }
+    if (readout) drawReadout(readout, false);
 
     // --- x-axis: model time in the window ---
     ctx.strokeStyle = muted; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(mL, 204); ctx.lineTo(W - mR, 204); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(mL, traceBot(postY) + 10); ctx.lineTo(W - mR, traceBot(postY) + 10); ctx.stroke();
     ctx.fillStyle = muted; ctx.font = '10px ui-monospace, monospace';
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     for (let d = Math.ceil(windowStart / 20) * 20; d <= windowEnd; d += 20) {
       if (!inWin(d)) continue;
-      ctx.beginPath(); ctx.moveTo(sx(d), 204); ctx.lineTo(sx(d), 208); ctx.stroke();
-      ctx.fillText(String(d), sx(d), 210);
+      ctx.beginPath(); ctx.moveTo(sx(d), traceBot(postY) + 10); ctx.lineTo(sx(d), traceBot(postY) + 14); ctx.stroke();
+      ctx.fillText(String(d), sx(d), traceBot(postY) + 16);
     }
-    ctx.fillText('time (ms)', ui.fitText(ctx, 'time (ms)', W / 2, W, 'center'), 258);
+    ctx.fillText('time (ms)', ui.fitText(ctx, 'time (ms)', (mL + W - mR) / 2, W, 'center'), traceBot(postY) + 34);
   }
 
   function drawPlots() {

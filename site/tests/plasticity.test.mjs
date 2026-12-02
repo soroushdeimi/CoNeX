@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import * as M from '../assets/js/models/plasticity.js';
+import * as T from '../assets/js/models/rstdp-timeline.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const golden = JSON.parse(readFileSync(join(here, 'golden', 'plasticity.json'), 'utf8'));
@@ -240,6 +241,70 @@ test('RSTDP delayed punishment lowers the weight (golden)', () => {
   assert.ok(w < g.params.w0, `punishment must lower the weight, got ${w} from ${g.params.w0}`);
   assert.ok(dop < 0, `dopamine must be negative under punishment, got ${dop}`);
   for (const x of g.weights) assert.ok(x >= g.params.w_min - 1e-9 && x <= g.params.w_max + 1e-9, 'weight must stay in bounds');
+});
+
+// Step the plate's delayed-reward protocol (the same math as the plate's
+// step()) and return the per-step history {t, w, c, dop, dwApplied}.
+function rstdpDelayedHistory({ a_plus = 0.01, a_minus = 0.002, tau_c = 50, tau_s = 10, w0 = 0.5, tau_dopamine = 20, period = 400, offset = 2, rewardDelay = 100, rewardSize = 1.0, w_min = 0, w_max = 1, bound = 'hard_bound', steps = 800 } = {}) {
+  let w = w0, c = 0, dop = 0, preT = 0, postT = 0;
+  const hist = [];
+  const rewardT0 = offset + rewardDelay;
+  for (let t = 0; t < steps; t++) {
+    const preS = t % period === 0 ? 1 : 0;
+    const postS = t >= offset && (t - offset) % period === 0 ? 1 : 0;
+    const payoff = (t >= rewardT0 && (t - rewardT0) % period === 0) ? rewardSize : 0;
+    dop = M.dopamineStep({ dopamine_concentration: dop, tau_dopamine, payoff });
+    preT = M.stepTrace(preT, preS, { tau_s, dt: 1 });
+    postT = M.stepTrace(postT, postS, { tau_s, dt: 1 });
+    const dw = M.stdpDw({ weights: [w], pre_spike: [preS], post_spike: [postS], pre_trace: [preT], post_trace: [postT], a_plus, a_minus, w_min, w_max, positive_bound: bound, negative_bound: bound })[0];
+    const s = M.rstdpStep({ c: [c], dw: [dw], tau_c, dopamine_concentration: dop });
+    c = s.c[0];
+    const dwApplied = s.dwApplied[0];
+    w += dwApplied;
+    hist.push({ t, w, c, dop, dwApplied });
+  }
+  return hist;
+}
+
+test('RSTDP hero timeline: the read-out reports the c left at the reward and the model\'s Δw', () => {
+  const period = 400, offset = 2, rewardDelay = 100;
+  const hist = rstdpDelayedHistory({ period, offset, rewardDelay, steps: 2 * period });
+  // the second period's reward (center = period, reward at period + offset + rewardDelay)
+  const center = period;
+  const rewardT = center + offset + rewardDelay;
+  const st = T.rstdpTimelineState(rewardT, hist, { center, offset, rewardDelay });
+  assert.ok(st.readout, 'the read-out must be present at the reward time');
+  // the c left at the reward is the model's eligibility at that step
+  assert.ok(close(st.readout.cLeft, hist[rewardT].c, 1e-9), `c left ${st.readout.cLeft} != model c ${hist[rewardT].c}`);
+  // the dopamine peak is the model's dopamine at that step
+  assert.ok(close(st.readout.dopPeak, hist[rewardT].dop, 1e-9), `dop peak ${st.readout.dopPeak} != model dop ${hist[rewardT].dop}`);
+  // Δw equals the model's actual weight change at the reward step
+  const modelDw = hist[rewardT].w - hist[rewardT - 1].w;
+  assert.ok(close(st.readout.dw, modelDw, 1e-9), `Δw ${st.readout.dw} != model weight change ${modelDw}`);
+  // the window brackets the whole causal chain: pre, post and reward all inside
+  assert.ok(st.windowStart < center && center < st.windowEnd, 'window must contain the pre spike');
+  assert.ok(st.windowStart < rewardT && rewardT < st.windowEnd, 'window must contain the reward');
+  // before the reward the read-out is null
+  const before = T.rstdpTimelineState(rewardT - 1, hist, { center, offset, rewardDelay });
+  assert.equal(before.readout, null, 'no read-out before the reward');
+});
+
+test('RSTDP hero timeline: punishment flips the Δw sign', () => {
+  const period = 400, offset = 2, rewardDelay = 100;
+  const hist = rstdpDelayedHistory({ period, offset, rewardDelay, rewardSize: -1.0, steps: 2 * period });
+  const center = period;
+  const rewardT = center + offset + rewardDelay;
+  const st = T.rstdpTimelineState(rewardT, hist, { center, offset, rewardDelay });
+  const modelDw = hist[rewardT].w - hist[rewardT - 1].w;
+  assert.ok(st.readout.dw < 0, `punishment must give a negative Δw, got ${st.readout.dw}`);
+  assert.ok(close(st.readout.dw, modelDw, 1e-9), `Δw ${st.readout.dw} != model weight change ${modelDw}`);
+});
+
+test('RSTDP hero timeline: fmt4 prints 0 without a sign for tiny values', () => {
+  assert.equal(T.fmt4(-1e-6), '0');
+  assert.equal(T.fmt4(0), '0');
+  assert.equal(T.fmt4(0.00097), '0.0009700');
+  assert.equal(T.fmt4(1.0), '1.000');
 });
 
 test('SimpleRSTDP without reward leaves weights unchanged (no dopamine)', () => {

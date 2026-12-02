@@ -268,26 +268,6 @@ export function mount(root, ui) {
         ctx.stroke();
       }
     }
-    // Δt label in a light box, centred on the arrow; shifted left if the dashed
-    // read-out line would cross it
-    const dtLabel = `Δt = t_post − t_pre = ${dt >= 0 ? '+' : ''}${dt} ms`;
-    ctx.font = '12px system-ui, sans-serif';
-    const dtW = ctx.measureText(dtLabel).width, dtPad = 5;
-    const arrowMid = (sx(preSpikeT) + sx(postSpikeT)) / 2;
-    let dtCx = arrowMid;
-    if (readout && inWin(readout.t)) {
-      const lineX = sx(readout.t);
-      if (Math.abs(lineX - arrowMid) < dtW / 2 + 6) dtCx = lineX - dtW / 2 - 10; // clear of the line
-    }
-    dtCx = Math.max(mL + dtW / 2 + dtPad, Math.min(W - mR - dtW / 2 - dtPad, dtCx));
-    const dtBy = ay - 4 - 15; // box top (label baseline sits at ay - 4)
-    ctx.fillStyle = ui.color('paper'); ctx.strokeStyle = muted; ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(dtCx - dtW / 2 - dtPad, dtBy, dtW + dtPad * 2, 19, 4) : ctx.rect(dtCx - dtW / 2 - dtPad, dtBy, dtW + dtPad * 2, 19);
-    ctx.fill(); ctx.stroke();
-    ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-    ctx.fillText(dtLabel, dtCx, ay - 4);
-
     // --- read-out: the second spike reads the OTHER trace ---
     const drawReadout = (ro, dim) => {
       if (!ro || !inWin(ro.t)) return;
@@ -341,6 +321,28 @@ export function mount(root, ui) {
       }
     }
     if (readout) drawReadout(readout, false);
+
+    // Δt label in a light box, fully above the arrow (box bottom >= 4 px above
+    // the arrow line). Drawn after the read-out so it sits on top of the dashed
+    // line; horizontally clamped inside the plot.
+    const dtLabel = `Δt = t_post − t_pre = ${dt >= 0 ? '+' : ''}${dt} ms`;
+    ctx.font = '12px system-ui, sans-serif';
+    const dtW = ctx.measureText(dtLabel).width, dtPad = 5, dtH = 20;
+    const arrowMid = (sx(preSpikeT) + sx(postSpikeT)) / 2;
+    let dtCx = arrowMid;
+    if (readout && inWin(readout.t)) {
+      const lineX = sx(readout.t);
+      if (Math.abs(lineX - arrowMid) < dtW / 2 + 6) dtCx = lineX - dtW / 2 - 10; // clear of the line
+    }
+    dtCx = Math.max(mL + dtW / 2 + dtPad, Math.min(W - mR - dtW / 2 - dtPad, dtCx));
+    const dtBottom = ay - 4; // box bottom, 4 px above the arrow line
+    const dtBy = dtBottom - dtH;
+    ctx.fillStyle = ui.color('paper'); ctx.strokeStyle = muted; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(dtCx - dtW / 2 - dtPad, dtBy, dtW + dtPad * 2, dtH, 4) : ctx.rect(dtCx - dtW / 2 - dtPad, dtBy, dtW + dtPad * 2, dtH);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(dtLabel, dtCx, dtBy + dtH / 2);
 
     // --- x-axis: model time in the window ---
     ctx.strokeStyle = muted; ctx.lineWidth = 1;

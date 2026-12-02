@@ -595,6 +595,40 @@ test('all seven Table 6.1 rows reproduce their named pattern (beta = b/dt)', () 
   }
 });
 
+// The plate loads its rows from TABLE61 (neurons.js), not from the golden. The
+// pattern tests above use the golden params (S.phys_aelif), so TABLE61 could
+// drift from the verified rows unnoticed. This test pins TABLE61 to the golden:
+// every field the plate sets must equal the golden row's params exactly, the
+// plate's I must equal the golden current, and each TABLE61 row run through
+// simulate() must reproduce its named pattern.
+test('TABLE61 rows equal the golden rows and each reproduces its pattern', () => {
+  const names = Object.keys(S.phys_aelif);
+  assert.deepEqual(Object.keys(TABLE61).sort(), [...names].sort(),
+    'TABLE61 must have exactly the seven golden pattern rows');
+  for (const name of names) {
+    const g = S.phys_aelif[name];
+    const row = TABLE61[name];
+    // Every parameter the plate sets must match the golden row exactly.
+    for (const field of ['tau', 'alpha', 'w_tau', 'beta', 'v_reset']) {
+      assert.equal(row[field], g.params[field],
+        `TABLE61[${name}].${field} (${row[field]}) must equal the golden (${g.params[field]})`);
+    }
+    // The plate's current must equal the golden current.
+    assert.equal(row.I, g.current,
+      `TABLE61[${name}].I (${row.I}) must equal the golden current (${g.current})`);
+    // Run the TABLE61 row (not the golden) through simulate() and check the
+    // pattern. Shared fields come from the golden; the plate-set fields come
+    // from TABLE61, so a drift in TABLE61 changes the run.
+    const shared = { R: g.params.R, threshold: g.params.threshold, v_rest: g.params.v_rest,
+      delta: g.params.delta, theta_rh: g.params.theta_rh };
+    const p = { ...shared, tau: row.tau, alpha: row.alpha, w_tau: row.w_tau,
+      beta: row.beta, v_reset: row.v_reset };
+    const stats = firingStats(spikeTimes(simulate('aelif', p, row.I, g.steps, g.dt, p.v_rest).spikes, g.dt));
+    assert.ok(patternReproduced(name, stats),
+      `TABLE61[${name}] run through simulate() should reproduce "${name}" (n=${stats.n}, cv=${stats.cv})`);
+  }
+});
+
 // CoNeX's Euler step multiplies the whole adaptation update by dt/w_tau, so each
 // spike raises omega by beta*dt. The golden rows use beta = b/dt (kick = b). If
 // beta is scaled back down by dt (kick = b*dt, the "CoNeX jump"), Bursting and

@@ -153,11 +153,16 @@ export function mount(root, ui) {
     // lane geometry: line at y, trace band y+10 .. y+10+traceH
     const preY = 70, postY = 150, traceH = 40;
     const traceTop = (y) => y + 10, traceBot = (y) => y + 10 + traceH;
+    // the read-out box position: top-right when wide, at the bottom of the hero
+    // (below the axis) when narrow, where there is room for it
+    const narrow = W < 500;
+    const roBoxX = narrow ? mL : W - mR - 250;
+    const roBoxY = narrow ? hero.height - 52 : 34;
 
-    // --- cumulative readout (top) ---
+    // --- cumulative readout (top); one line, smaller font when narrow ---
     const dwTotal = w - state.w0;
     const cumLabel = `w = ${P.fmt4(w)}   Δw since start = ${dwTotal >= 0 ? '+' : ''}${P.fmt4(dwTotal)}`;
-    ctx.fillStyle = ink; ctx.font = '13px system-ui, sans-serif';
+    ctx.fillStyle = ink; ctx.font = narrow ? '11px system-ui, sans-serif' : '13px system-ui, sans-serif';
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(cumLabel, ui.fitText(ctx, cumLabel, mL, W, 'left'), 8);
 
@@ -263,10 +268,25 @@ export function mount(root, ui) {
         ctx.stroke();
       }
     }
+    // Δt label in a light box, centred on the arrow; shifted left if the dashed
+    // read-out line would cross it
     const dtLabel = `Δt = t_post − t_pre = ${dt >= 0 ? '+' : ''}${dt} ms`;
-    ctx.fillStyle = ink; ctx.font = '12px system-ui, sans-serif';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-    ctx.fillText(dtLabel, ui.fitText(ctx, dtLabel, (sx(preSpikeT) + sx(postSpikeT)) / 2, W, 'center'), ay - 4);
+    ctx.font = '12px system-ui, sans-serif';
+    const dtW = ctx.measureText(dtLabel).width, dtPad = 5;
+    const arrowMid = (sx(preSpikeT) + sx(postSpikeT)) / 2;
+    let dtCx = arrowMid;
+    if (readout && inWin(readout.t)) {
+      const lineX = sx(readout.t);
+      if (Math.abs(lineX - arrowMid) < dtW / 2 + 6) dtCx = lineX - dtW / 2 - 10; // clear of the line
+    }
+    dtCx = Math.max(mL + dtW / 2 + dtPad, Math.min(W - mR - dtW / 2 - dtPad, dtCx));
+    const dtBy = ay - 4 - 15; // box top (label baseline sits at ay - 4)
+    ctx.fillStyle = ui.color('paper'); ctx.strokeStyle = muted; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(dtCx - dtW / 2 - dtPad, dtBy, dtW + dtPad * 2, 19, 4) : ctx.rect(dtCx - dtW / 2 - dtPad, dtBy, dtW + dtPad * 2, 19);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.fillText(dtLabel, dtCx, ay - 4);
 
     // --- read-out: the second spike reads the OTHER trace ---
     const drawReadout = (ro, dim) => {
@@ -277,7 +297,7 @@ export function mount(root, ui) {
       ctx.save();
       if (dim) ctx.globalAlpha = 0.45;
       ctx.setLineDash([4, 3]); ctx.strokeStyle = ink; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(rx, 34); ctx.lineTo(rx, traceBot(postY)); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(rx, preY - 16); ctx.lineTo(rx, traceBot(postY)); ctx.stroke();
       ctx.restore();
       ctx.save();
       if (dim) ctx.globalAlpha = 0.45;
@@ -295,8 +315,8 @@ export function mount(root, ui) {
         l1 = 'pre and post fire together';
         l2 = `Δw = ${ro.dw >= 0 ? '+' : ''}${P.fmt4(ro.dw)}`;
       }
-      // fixed top-right panel; the dot + dashed line point to it
-      labelBox(W - mR - 250, 34, [l1, l2], ink, dim, muted);
+      // fixed panel; the dot + dashed line point to it
+      labelBox(roBoxX, roBoxY, [l1, l2], ink, dim, muted);
     };
     // the previous pairing's readout, dimmed, until the current update arrives
     // (its dot is out of the window, so it is shown as a fixed box, not at a dot)
@@ -317,7 +337,7 @@ export function mount(root, ui) {
           l1 = 'pre and post fired together';
           l2 = `Δw = ${prevRo.dw >= 0 ? '+' : ''}${P.fmt4(prevRo.dw)}`;
         }
-        labelBox(W - mR - 250, 34, [l1, l2], ink, true, muted);
+        labelBox(roBoxX, roBoxY, [l1, l2], ink, true, muted);
       }
     }
     if (readout) drawReadout(readout, false);

@@ -43,13 +43,20 @@ export function activePeriodCenter(m, { period } = {}) {
 // The hero timeline state: given model time t, the model history (an array of
 // {t, w, c, dop, dwApplied} entries, one per step, history[i].t === i), and
 // the period's parameters, return the window bounds, the spike/reward times,
-// and the read-out at the reward (the c that is left, the dopamine peak, and
-// the Δw they produce).
+// and the read-out at the reward.
 //
-// The read-out's Δw is c_left * dopPeak, which is exactly the model's weight
-// change at the reward step (dwApplied = c_new * dopamine, with c_left =
-// c_new). It is null until the reward has happened.
-export function rstdpTimelineState(t, history, { center, offset, rewardDelay } = {}) {
+// The read-out reports two things, both from the model:
+//   stepDw — the weight change at the single reward step (c_left * dopPeak,
+//     which is exactly dwApplied at that step, since dwApplied = c_new *
+//     dopamine and c_left = c_new).
+//   total  — the weight change over the period following the reward
+//     (w(rewardT + period) - w(rewardT)). The weight actually changes on EVERY
+//     step while dopamine decays (w += c * dopamine), so one reward changes w
+//     by ~15x the single step; the total is that accumulated change. It is
+//     running while dopamine decays and settles to the full value once
+//     t >= rewardT + period.
+// The read-out is null until the reward has happened.
+export function rstdpTimelineState(t, history, { center, offset, rewardDelay, period } = {}) {
   if (!Array.isArray(history) || !history.length) return null;
   const { preT, postT, rewardT } = periodTimes(center, offset, rewardDelay);
   const { windowStart, windowEnd } = windowBounds(center, offset, rewardDelay);
@@ -58,8 +65,14 @@ export function rstdpTimelineState(t, history, { center, offset, rewardDelay } =
     const r = history[rewardT];
     const cLeft = r.c;
     const dopPeak = r.dop;
-    const dw = cLeft * dopPeak; // the model's weight change at the reward step
-    readout = { t: rewardT, cLeft, dopPeak, dw };
+    const stepDw = cLeft * dopPeak; // the weight change at the single reward step
+    // the accumulated change from this reward: the weight change over
+    // [rewardT, min(t, rewardT + period)]. Capped at the last available step
+    // (history.length - 1) because in the plate history grows with t, so the
+    // current weight is history[t - 1].w, not history[t].w.
+    const totalEnd = period ? Math.min(t, rewardT + period, history.length - 1) : history.length - 1;
+    const total = history[totalEnd].w - r.w;
+    readout = { t: rewardT, cLeft, dopPeak, stepDw, total };
   }
   return { preT, postT, rewardT, windowStart, windowEnd, readout };
 }

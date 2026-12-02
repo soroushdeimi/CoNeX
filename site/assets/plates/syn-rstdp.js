@@ -69,7 +69,7 @@ export function mount(root, ui) {
   // The one-period timeline state for the hero at the current model time.
   function timeline() {
     const center = T.activePeriodCenter(t, { period: state.period });
-    return T.rstdpTimelineState(t, hist, { center, offset: state.offset, rewardDelay: state.rewardDelay });
+    return T.rstdpTimelineState(t, hist, { center, offset: state.offset, rewardDelay: state.rewardDelay, period: state.period });
   }
 
   // A light-background label box, top-left at (bx, by), clamped inside the hero.
@@ -138,13 +138,14 @@ export function mount(root, ui) {
     ctx.fillStyle = ink; ctx.font = '12px system-ui, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillText(`w = ${T.fmt4(w)}`, cx, postY + r + 6);
-    // the Δw pop next to the synapse at the reward (c5 potentiate, c6 depress)
+    // the Δw pop next to the synapse at the reward (c5 potentiate, c6 depress);
+    // shows the total from this reward (the accumulated change, not one step)
     if (readout) {
       const popAge = t - readout.t;
       if (popAge < 40) {
-        ctx.fillStyle = readout.dw >= 0 ? c5 : c6;
+        ctx.fillStyle = readout.total >= 0 ? c5 : c6;
         ctx.font = '13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-        ctx.fillText(`${readout.dw >= 0 ? '+' : ''}${T.fmt4(readout.dw)}`, cx, preY - r - 4);
+        ctx.fillText(`${readout.total >= 0 ? '+' : ''}${T.fmt4(readout.total)}`, cx, preY - r - 4);
       }
     }
 
@@ -190,6 +191,29 @@ export function mount(root, ui) {
         i === i0 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
       }
       ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    // --- shade the area under the dopamine curve from the reward onward: the
+    // weight change accumulates (w += c * dopamine) on every step while both
+    // are non-zero, so the shaded area grows as the pulse is revealed ---
+    if (readout && i1 >= i0) {
+      const dopZeroY = bandBot(dopY) - 0.5 * bandH; // dopamine = 0 is the band middle
+      const s0 = Math.max(i0, Math.ceil(rewardT));
+      if (i1 >= s0) {
+        ctx.save();
+        ctx.globalAlpha = 0.18;
+        ctx.fillStyle = dopMin < 0 ? c6 : c4;
+        ctx.beginPath();
+        ctx.moveTo(sx(hist[s0].t), dopZeroY);
+        for (let i = s0; i <= i1; i++) {
+          const r = hist[i];
+          const a = dopMax > 0 ? (r.dop + dopMax) / (2 * dopMax) : 0.5;
+          ctx.lineTo(sx(r.t), bandBot(dopY) - Math.max(0, Math.min(1, a)) * bandH);
+        }
+        ctx.lineTo(sx(hist[i1].t), dopZeroY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
     }
     // lane labels in the left margin
     ctx.fillStyle = muted; ctx.font = '11px system-ui, sans-serif';
@@ -240,9 +264,10 @@ export function mount(root, ui) {
       ctx.fillStyle = c3;
       ctx.beginPath(); ctx.arc(rx, ry, 4, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
-      const l1 = `c left = ${T.fmt4(ro.cLeft)}, dopamine peak ${T.fmt4(ro.dopPeak)}`;
-      const l2 = `Δw = ${ro.dw >= 0 ? '+' : ''}${T.fmt4(ro.dw)}`;
-      labelBox(W - mR - 250, 34, [l1, l2], ink, dim, muted);
+      const l1 = `at the reward: c left ${T.fmt4(ro.cLeft)} × dopamine ${T.fmt4(ro.dopPeak)}`;
+      const l2 = `→ ${ro.stepDw >= 0 ? '+' : ''}${T.fmt4(ro.stepDw)} this step`;
+      const l3 = `total from this reward: ${ro.total >= 0 ? '+' : ''}${T.fmt4(ro.total)}`;
+      labelBox(W - mR - 250, 34, [l1, l2, l3], ink, dim, muted);
     };
     if (readout) drawReadout(readout, false);
 
@@ -285,12 +310,14 @@ export function mount(root, ui) {
     dopPlot.draw([{ x: xs, y: ring.map((r) => r.dop), label: 'dopamine', color: dopMin < 0 ? 'c6' : 'c4' }], { xRange: [windowStart, windowEnd], yRange: dopRange, hlines: dopMin < 0 ? [{ y: 0, label: '' }] : [] });
     let cMin = 0, cMax = 1e-6; for (const r of ring) { cMin = Math.min(cMin, r.c); cMax = Math.max(cMax, r.c); }
     eligPlot.draw([{ x: xs, y: ring.map((r) => r.c), label: 'eligibility c', color: 'c3' }], { xRange: [windowStart, windowEnd], yRange: [cMin, cMax] });
-    // whole-run weight on its own axis (x in s), with w0 and the bounds
+    // whole-run weight on its own axis (x in s), with w0 and the bounds. No
+    // legend: the y-axis is already labelled "weight (a.u.)", and a top-left
+    // legend would overlap the w_max hline label.
     const runX = hist.map((r) => r.t / 1000);
     const runY = hist.map((r) => r.w);
     let rMin = Math.min(state.w0, state.w_min, ...runY), rMax = Math.max(state.w0, state.w_max, ...runY);
     const rPad = Math.max(0.002, (rMax - rMin) * 0.15);
-    weightPlot.draw([{ x: runX, y: runY, label: 'weight', color: 'c1' }], { xRange: [0, Math.max(0.5, t / 1000)], yRange: [rMin - rPad, rMax + rPad], hlines: [{ y: state.w0, label: 'w0' }, { y: state.w_min, label: 'w_min' }, { y: state.w_max, label: 'w_max' }] });
+    weightPlot.draw([{ x: runX, y: runY, label: '', color: 'c1' }], { xRange: [0, Math.max(0.5, t / 1000)], yRange: [rMin - rPad, rMax + rPad], hlines: [{ y: state.w0, label: 'w0' }, { y: state.w_min, label: 'w_min' }, { y: state.w_max, label: 'w_max' }] });
   }
 
   // Punishment-aware narration: the base rstdpNarration only knows positive

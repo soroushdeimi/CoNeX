@@ -266,38 +266,54 @@ function rstdpDelayedHistory({ a_plus = 0.01, a_minus = 0.002, tau_c = 50, tau_s
   return hist;
 }
 
-test('RSTDP hero timeline: the read-out reports the c left at the reward and the model\'s Δw', () => {
+test('RSTDP hero timeline: the read-out reports the c left, the step Δw, and the total from the reward', () => {
   const period = 400, offset = 2, rewardDelay = 100;
-  const hist = rstdpDelayedHistory({ period, offset, rewardDelay, steps: 2 * period });
+  const hist = rstdpDelayedHistory({ period, offset, rewardDelay, steps: 3 * period });
   // the second period's reward (center = period, reward at period + offset + rewardDelay)
   const center = period;
   const rewardT = center + offset + rewardDelay;
-  const st = T.rstdpTimelineState(rewardT, hist, { center, offset, rewardDelay });
+  const st = T.rstdpTimelineState(rewardT, hist, { center, offset, rewardDelay, period });
   assert.ok(st.readout, 'the read-out must be present at the reward time');
   // the c left at the reward is the model's eligibility at that step
   assert.ok(close(st.readout.cLeft, hist[rewardT].c, 1e-9), `c left ${st.readout.cLeft} != model c ${hist[rewardT].c}`);
   // the dopamine peak is the model's dopamine at that step
   assert.ok(close(st.readout.dopPeak, hist[rewardT].dop, 1e-9), `dop peak ${st.readout.dopPeak} != model dop ${hist[rewardT].dop}`);
-  // Δw equals the model's actual weight change at the reward step
-  const modelDw = hist[rewardT].w - hist[rewardT - 1].w;
-  assert.ok(close(st.readout.dw, modelDw, 1e-9), `Δw ${st.readout.dw} != model weight change ${modelDw}`);
+  // the step Δw equals the model's weight change at the single reward step
+  const modelStepDw = hist[rewardT].w - hist[rewardT - 1].w;
+  assert.ok(close(st.readout.stepDw, modelStepDw, 1e-9), `step Δw ${st.readout.stepDw} != model ${modelStepDw}`);
+  // the total from this reward equals the model weight difference across the
+  // reward's window [rewardT, rewardT + period) (settled once t >= rewardT + period)
+  const settled = T.rstdpTimelineState(rewardT + period, hist, { center, offset, rewardDelay, period });
+  const modelTotal = hist[rewardT + period].w - hist[rewardT].w;
+  assert.ok(close(settled.readout.total, modelTotal, 1e-9), `total ${settled.readout.total} != model ${modelTotal}`);
+  // the total is much larger than the single step (the change accumulates while
+  // dopamine decays), and the running total is 0 at the reward (the decay has
+  // not happened yet) and grows monotonically to the settled value
+  assert.ok(Math.abs(settled.readout.total) > 3 * Math.abs(st.readout.stepDw), 'total must exceed the single step');
+  assert.ok(close(st.readout.total, 0, 1e-9), 'running total is 0 at the reward');
+  const mid = T.rstdpTimelineState(rewardT + Math.floor(period / 2), hist, { center, offset, rewardDelay, period });
+  assert.ok(Math.abs(mid.readout.total) < Math.abs(settled.readout.total), 'running total grows toward the settled value');
   // the window brackets the whole causal chain: pre, post and reward all inside
   assert.ok(st.windowStart < center && center < st.windowEnd, 'window must contain the pre spike');
   assert.ok(st.windowStart < rewardT && rewardT < st.windowEnd, 'window must contain the reward');
   // before the reward the read-out is null
-  const before = T.rstdpTimelineState(rewardT - 1, hist, { center, offset, rewardDelay });
+  const before = T.rstdpTimelineState(rewardT - 1, hist, { center, offset, rewardDelay, period });
   assert.equal(before.readout, null, 'no read-out before the reward');
 });
 
 test('RSTDP hero timeline: punishment flips the Δw sign', () => {
   const period = 400, offset = 2, rewardDelay = 100;
-  const hist = rstdpDelayedHistory({ period, offset, rewardDelay, rewardSize: -1.0, steps: 2 * period });
+  const hist = rstdpDelayedHistory({ period, offset, rewardDelay, rewardSize: -1.0, steps: 3 * period });
   const center = period;
   const rewardT = center + offset + rewardDelay;
-  const st = T.rstdpTimelineState(rewardT, hist, { center, offset, rewardDelay });
-  const modelDw = hist[rewardT].w - hist[rewardT - 1].w;
-  assert.ok(st.readout.dw < 0, `punishment must give a negative Δw, got ${st.readout.dw}`);
-  assert.ok(close(st.readout.dw, modelDw, 1e-9), `Δw ${st.readout.dw} != model weight change ${modelDw}`);
+  const st = T.rstdpTimelineState(rewardT, hist, { center, offset, rewardDelay, period });
+  const modelStepDw = hist[rewardT].w - hist[rewardT - 1].w;
+  assert.ok(st.readout.stepDw < 0, `punishment must give a negative step Δw, got ${st.readout.stepDw}`);
+  assert.ok(close(st.readout.stepDw, modelStepDw, 1e-9), `step Δw ${st.readout.stepDw} != model ${modelStepDw}`);
+  const settled = T.rstdpTimelineState(rewardT + period, hist, { center, offset, rewardDelay, period });
+  const modelTotal = hist[rewardT + period].w - hist[rewardT].w;
+  assert.ok(settled.readout.total < 0, `punishment must give a negative total, got ${settled.readout.total}`);
+  assert.ok(close(settled.readout.total, modelTotal, 1e-9), `total ${settled.readout.total} != model ${modelTotal}`);
 });
 
 test('RSTDP hero timeline: fmt4 prints 0 without a sign for tiny values', () => {

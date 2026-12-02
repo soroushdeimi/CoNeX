@@ -145,8 +145,9 @@ test('SimpleiSTDP alpha equals 2*rho*tau_s/1000 and replays the golden weights',
   replayStdp(i, M.istdpDw);
 });
 
-test('SimpleRSTDP with reward replays the golden eligibility, dopamine and weights', () => {
-  const r = golden.rstdp_reward;
+// Replay a scripted RSTDP run (dopamine + eligibility + weight) and compare
+// the full trajectory against the golden. Returns the final {w, dop}.
+function replayRstdp(r, eps = 1e-6) {
   const p = r.params;
   const nSrc = r.pre_spikes[0].length;
   const nDst = r.post_spikes_in[0].length;
@@ -165,10 +166,29 @@ test('SimpleRSTDP with reward replays the golden eligibility, dopamine and weigh
     const step = M.rstdpStep({ c, dw, tau_c: p.tau_c, dopamine_concentration: dop });
     c = step.c;
     w = w.map((x, i) => x + step.dwApplied[i]);
-    assert.ok(close(dop, r.dopamine[t], 1e-5), `dopamine mismatch at step ${t}`);
-    assert.ok(closeArr(c, r.eligibility[t]), `eligibility mismatch at step ${t}`);
-    assert.ok(closeArr(w, r.weights[t]), `weight mismatch at step ${t}`);
+    assert.ok(close(dop, r.dopamine[t], eps), `dopamine mismatch at step ${t}`);
+    assert.ok(closeArr(c, r.eligibility[t], eps), `eligibility mismatch at step ${t}`);
+    assert.ok(closeArr(w, r.weights[t], eps), `weight mismatch at step ${t}`);
   }
+  return { w, dop };
+}
+
+test('SimpleRSTDP with reward replays the golden eligibility, dopamine and weights', () => {
+  replayRstdp(golden.rstdp_reward);
+});
+
+test('SimpleRSTDP with negative payoff (punishment) replays the golden and depresses the causal pairing', () => {
+  const r = golden.rstdp_punishment;
+  const { w, dop } = replayRstdp(r);
+  // The causal pairing is pre-neuron-0 -> post-neuron-1 (pre fires t=0..3,
+  // post fires t=8, so pre leads post -> potentiated by reward). Row-major
+  // index = 0*2 + 1 = 1.
+  const causal = 1;
+  assert.ok(w[causal] < r.params.w0, `punished causal weight must fall below w0, got ${w[causal]}`);
+  // the reward run potentiates the same pairing above w0, so the sign flips with the payoff
+  assert.ok(golden.rstdp_reward.weights.at(-1)[causal] > r.params.w0, 'reward must potentiate the causal pairing');
+  // dopamine must go negative under punishment
+  assert.ok(dop < 0, `dopamine must be negative under punishment, got ${dop}`);
 });
 
 test('SimpleRSTDP without reward leaves weights unchanged (no dopamine)', () => {

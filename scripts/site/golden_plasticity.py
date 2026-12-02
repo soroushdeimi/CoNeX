@@ -483,6 +483,7 @@ def main():
         "stdp_protocol_neg": scenario_stdp_protocol(-10),
         "istdp": scenario_istdp(),
         "rstdp_reward": scenario_rstdp([0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        "rstdp_punishment": scenario_rstdp([0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
         "rstdp_noreward": scenario_rstdp([0.0] * 10),
         "encoders": scenario_encoders(),
         "connections": {**scenario_connections(), **scenario_connections_2d()},

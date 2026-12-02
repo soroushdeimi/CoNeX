@@ -1,8 +1,11 @@
 // Plate: Reward-modulated STDP (SimpleRSTDP) with Dopamine and Payoff.
-// Live mode (AMENDMENT 4): eligibility, dopamine and weight are stepped each
-// frame. Hero (AMENDMENT 5): a synapse whose glow is the eligibility trace;
-// reward events release a dopamine cloud that diffuses and turns eligibility
-// into a weight change.
+// Live mode: eligibility, dopamine and weight are stepped each frame.
+// Protocol: one causal pairing every `period` ms; the reward (payoff) arrives
+// `rewardDelay` ms AFTER the post spike. The eligibility trace c is kicked at
+// the post spike and decays with tau_c, so the (delayed) dopamine converts only
+// the c that is left into a weight change: longer delay -> smaller change, and
+// delay >> tau_c -> no change. A negative payoff (punishment) makes dopamine
+// negative, so the same eligibility weakens the synapse.
 import * as M from '../js/models/plasticity.js';
 import * as A from '../js/anim.js';
 
@@ -16,13 +19,14 @@ export const meta = {
 export function mount(root, ui) {
   const { controls, figures, notes } = ui.layout(root);
   const state = {
-    a_plus: 0.01, a_minus: 0.002, tau_c: 10, tau_s: 10, w0: 0.5,
-    tau_dopamine: 10, prePeriod: 10, offset: 2, window: 5, rewardSize: 1.0,
-    windowSize: 120, // ms kept on screen
+    a_plus: 0.01, a_minus: 0.002, tau_c: 50, tau_s: 10, w0: 0.5,
+    tau_dopamine: 20, period: 400, offset: 2, rewardDelay: 100, rewardSize: 1.0,
+    w_min: 0, w_max: 1, bound: 'hard_bound',
+    windowSize: 400, // ms kept on screen (one full pairing cycle)
   };
   const DT = 1; // ms per step
 
-  ui.tryThis(figures, 'Try this: push post delay after pre past the reward window and watch the weight stop moving. Or hit <b>punishment (−1)</b> and watch the same causal pairing weaken instead of strengthen.');
+  ui.tryThis(figures, 'Try this: raise the <b>reward delay</b> and watch the weight change shrink — past about tau_c the reward arrives too late and the weight barely moves. Or hit <b>punishment (−1)</b> and watch the same causal pairing weaken instead of strengthen.');
 
   const hero = ui.hero(figures, { height: 300 });
   const weightPlot = ui.plot(figures, { height: 200, xLabel: 'time', xUnit: 'ms', yLabel: 'weight', yUnit: 'a.u.' });
@@ -31,33 +35,32 @@ export function mount(root, ui) {
 
   let t = 0;
   let w = state.w0, c = 0, dop = 0, preT = 0, postT = 0;
-  let lastPre = -1;
-  const ring = []; // {t, w, c, dop, postS, inWindow, reward}
-  const clouds = []; // model time of each reward (for the diffusing cloud)
+  const ring = []; // {t, w, c, dop, postS, reward, punish, dwApplied}
+  const clouds = []; // {t, neg} of each payoff (for the diffusing cloud)
 
   function step() {
-    const preS = t % state.prePeriod === 0 ? 1 : 0;
-    if (preS) lastPre = t;
-    const postS = t >= state.offset && (t - state.offset) % state.prePeriod === 0 ? 1 : 0;
-    const inWindow = postS && (t - lastPre) <= state.window;
-    const payoff = inWindow ? state.rewardSize : 0;
+    const preS = t % state.period === 0 ? 1 : 0;
+    const postS = t >= state.offset && (t - state.offset) % state.period === 0 ? 1 : 0;
+    // the reward arrives rewardDelay ms after the post spike of the same pairing
+    const rewardT = state.offset + state.rewardDelay;
+    const payoff = (t >= rewardT && (t - rewardT) % state.period === 0) ? state.rewardSize : 0;
     if (payoff !== 0) clouds.push({ t, neg: payoff < 0 });
     dop = M.dopamineStep({ dopamine_concentration: dop, tau_dopamine: state.tau_dopamine, payoff });
     preT = M.stepTrace(preT, preS, { tau_s: state.tau_s, dt: DT });
     postT = M.stepTrace(postT, postS, { tau_s: state.tau_s, dt: DT });
-    const dw = M.stdpDw({ weights: [w], pre_spike: [preS], post_spike: [postS], pre_trace: [preT], post_trace: [postT], a_plus: state.a_plus, a_minus: state.a_minus })[0];
+    const dw = M.stdpDw({ weights: [w], pre_spike: [preS], post_spike: [postS], pre_trace: [preT], post_trace: [postT], a_plus: state.a_plus, a_minus: state.a_minus, w_min: state.w_min, w_max: state.w_max, positive_bound: state.bound, negative_bound: state.bound })[0];
     const s = M.rstdpStep({ c: [c], dw: [dw], tau_c: state.tau_c, dopamine_concentration: dop });
     c = s.c[0];
     const dwApplied = s.dwApplied[0];
     w += dwApplied;
-    ring.push({ t, w, c, dop, postS, inWindow, reward: payoff > 0, punish: payoff < 0, dwApplied });
+    ring.push({ t, w, c, dop, postS, reward: payoff > 0, punish: payoff < 0, dwApplied });
     t += DT;
     while (ring.length && ring[0].t < t - state.windowSize) ring.shift();
     while (clouds.length && clouds[0].t < t - state.windowSize) clouds.shift();
   }
 
   function reset() {
-    t = 0; w = state.w0; c = 0; dop = 0; preT = 0; postT = 0; lastPre = -1;
+    t = 0; w = state.w0; c = 0; dop = 0; preT = 0; postT = 0;
     ring.length = 0; clouds.length = 0;
   }
 
@@ -67,7 +70,7 @@ export function mount(root, ui) {
     const c5 = ui.color('c5'), c6 = ui.color('c6');
     const ink = ui.color('ink'), muted = ui.color('muted');
     ctx.clearRect(0, 0, W, H);
-    const last = ring.length ? ring[ring.length - 1] : { w, c, dop, postS: 0, inWindow: false, dwApplied: 0 };
+    const last = ring.length ? ring[ring.length - 1] : { w, c, dop, postS: 0, dwApplied: 0 };
     let cMax = 1e-6, dopMax = 1e-6;
     for (const r of ring) { cMax = Math.max(cMax, Math.abs(r.c)); dopMax = Math.max(dopMax, Math.abs(r.dop)); }
 
@@ -106,8 +109,8 @@ export function mount(root, ui) {
       ctx.beginPath(); ctx.arc(synX, cy, rad, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     }
 
-    // synapse: thickness = weight
-    const sw = A.stdpSynapsePx(last.w, 0, 1);
+    // synapse: thickness = weight (clamped to [w_min, w_max])
+    const sw = A.stdpSynapsePx(last.w, state.w_min, state.w_max);
     ctx.fillStyle = c1;
     ctx.fillRect(synX - sw / 2, cy - 22, sw, 44);
 
@@ -142,7 +145,9 @@ export function mount(root, ui) {
     const xs = ring.map((r) => r.t);
     let wMin = Infinity, wMax = -Infinity;
     for (const r of ring) { wMin = Math.min(wMin, r.w); wMax = Math.max(wMax, r.w); }
-    weightPlot.draw([{ x: xs, y: ring.map((r) => r.w), label: 'weight', color: 'c1' }], { xRange: [t - state.windowSize, t], yRange: [wMin, wMax] });
+    // always show the [w_min, w_max] bounds so the student sees the weight stay in range
+    const wLo = Math.min(wMin, state.w_min), wHi = Math.max(wMax, state.w_max);
+    weightPlot.draw([{ x: xs, y: ring.map((r) => r.w), label: 'weight', color: 'c1' }], { xRange: [t - state.windowSize, t], yRange: [wLo, wHi], hlines: [{ y: state.w_min, label: 'w_min' }, { y: state.w_max, label: 'w_max' }] });
     let dopMax = 1e-6, dopMin = 0; for (const r of ring) { dopMax = Math.max(dopMax, Math.abs(r.dop)); dopMin = Math.min(dopMin, r.dop); }
     // symmetric around 0 when negative dopamine is present, with a dashed 0 line
     const dopRange = dopMin < 0 ? [-dopMax, dopMax] : [0, dopMax];
@@ -154,15 +159,16 @@ export function mount(root, ui) {
   // Punishment-aware narration: the base rstdpNarration only knows positive
   // dopamine, so the negative-payoff cases are handled here.
   function narration(last) {
-    if (last.punish && last.postS && last.inWindow) return 'post fires in the window with a negative payoff: dopamine goes negative, the pairing is unlearned';
+    if (last.punish && last.postS) return 'post fires in the window with a negative payoff: dopamine goes negative, the pairing is unlearned';
     if (last.dop < -1e-6) return 'negative dopamine present: weight += eligibility * (negative dopamine) weakens the synapse';
-    return A.rstdpNarration(last);
+    if (last.dop > 1e-6) return 'delayed dopamine arrives: it converts the eligibility left over into a weight change';
+    return 'eligibility trace decays (tau_c); waiting for the delayed reward';
   }
 
   function onFrame() {
     drawHero();
     drawPlots();
-    const last = ring.length ? ring[ring.length - 1] : { postS: 0, inWindow: false, dop: 0, punish: false };
+    const last = ring.length ? ring[ring.length - 1] : { postS: 0, dop: 0, punish: false };
     hero.narration(narration(last));
   }
 
@@ -173,10 +179,10 @@ export function mount(root, ui) {
   const sec = ui.section(controls, 'RSTDP rule');
   ui.slider(sec, { key: 'a_plus', label: 'a_plus', unit: 'a.u.', min: 0, max: 0.05, step: 0.001, value: state.a_plus, onInput: (v) => { state.a_plus = v; } });
   ui.slider(sec, { key: 'a_minus', label: 'a_minus', unit: 'a.u.', min: 0, max: 0.05, step: 0.001, value: state.a_minus, onInput: (v) => { state.a_minus = v; } });
-  ui.slider(sec, { key: 'tau_c', label: 'tau_c (eligibility)', unit: 'ms', min: 1, max: 50, step: 1, value: state.tau_c, onInput: (v) => { state.tau_c = v; } });
-  ui.slider(sec, { key: 'tau_dopamine', label: 'tau_dopamine', unit: 'ms', min: 1, max: 50, step: 1, value: state.tau_dopamine, onInput: (v) => { state.tau_dopamine = v; } });
-  ui.slider(sec, { key: 'offset', label: 'post delay after pre', unit: 'ms', min: 0, max: 10, step: 1, value: state.offset, onInput: (v) => { state.offset = v; } });
-  ui.slider(sec, { key: 'window', label: 'reward window', unit: 'ms', min: 0, max: 10, step: 1, value: state.window, onInput: (v) => { state.window = v; } });
+  ui.slider(sec, { key: 'tau_c', label: 'tau_c (eligibility)', unit: 'ms', min: 1, max: 200, step: 1, value: state.tau_c, onInput: (v) => { state.tau_c = v; } });
+  ui.slider(sec, { key: 'tau_dopamine', label: 'tau_dopamine', unit: 'ms', min: 1, max: 100, step: 1, value: state.tau_dopamine, onInput: (v) => { state.tau_dopamine = v; } });
+  ui.slider(sec, { key: 'offset', label: 'post delay after pre', unit: 'ms', min: 0, max: 40, step: 1, value: state.offset, onInput: (v) => { state.offset = v; } });
+  ui.slider(sec, { key: 'rewardDelay', label: 'reward delay (after post)', unit: 'ms', min: 0, max: 300, step: 5, value: state.rewardDelay, onInput: (v) => { state.rewardDelay = v; } });
   const rewardSlider = ui.slider(sec, { key: 'rewardSize', label: 'reward (payoff)', unit: 'a.u.', min: -3, max: 3, step: 0.1, value: state.rewardSize, onInput: (v) => { state.rewardSize = v; } });
   const hint = document.createElement('div');
   hint.className = 'ui-hint';
@@ -205,12 +211,14 @@ export function mount(root, ui) {
   hero.onResize(onFrame);
   ui.onTheme(onFrame);
 
-  ui.note(notes, `Reward-modulated STDP (RSTDP) splits learning into two stages. First, an <b>eligibility trace</b> <var>c</var> records recent STDP activity and decays with time constant tau_c. Second, the weight only changes when a <b>dopamine</b> signal (driven by a <b>payoff</b>/reward) is present: <var>dw</var> = <var>c</var> · dopamine. Here the reward is delivered only when the post neuron fires inside the adjustable window after the pre spike, so only causally-paired activity is reinforced. The hero shows the synapse glowing with the eligibility trace; each reward releases a dopamine cloud that diffuses outward and turns the stored eligibility into a weight change. A negative payoff (punishment) makes dopamine negative, so the same eligibility now weakens the synapse: the causal pairing is unlearned.`);
+  ui.note(notes, `Reward-modulated STDP (RSTDP) splits learning into two stages. First, an <b>eligibility trace</b> <var>c</var> records recent STDP activity and decays with time constant tau_c. Second, the weight only changes when a <b>dopamine</b> signal (driven by a <b>payoff</b>/reward) is present: <var>dw</var> = <var>c</var> · dopamine. Here the reward arrives <b>delayed</b> — <var>rewardDelay</var> ms after the post spike — so the eligibility has already decayed by the time the dopamine arrives. The weight change is set by how much <var>c</var> is left: a longer delay gives a smaller change, and a delay much larger than tau_c gives almost none. A negative payoff (punishment) makes dopamine negative, so the same eligibility now weakens the synapse: the causal pairing is unlearned. The weight is kept in [w_min, w_max] by a hard bound.`);
   ui.equation(notes, `<var>c</var> += −<var>c</var>/tau_c + <var>stdp_dw</var>; &nbsp; <var>w</var> += <var>c</var> · dopamine; &nbsp; dopamine += −dopamine/tau_dopamine + payoff`);
-  ui.note(notes, `All quantities are dimensionless (a.u.); time is in ms. Push the post delay past the window and the reward stops being delivered, so the weight barely moves even though the same STDP activity occurred. ML analogy: reinforcement learning, where a reward (dopamine / TD error) scales a stored eligibility (policy gradient). The analogy breaks because eligibility here is a decaying trace of spike timing, not a full policy gradient.`);
+  ui.note(notes, `All quantities are dimensionless (a.u.); time is in ms. The pairing repeats every ${state.period} ms and the reward is delivered ${state.rewardDelay} ms after the post spike, so dopamine (tau_dopamine = ${state.tau_dopamine} ms) returns to ~0 between rewards. ML analogy: reinforcement learning, where a reward (dopamine / TD error) scales a stored eligibility (policy gradient). The analogy breaks because eligibility here is a decaying trace of spike timing, not a full policy gradient.`);
   ui.code(notes, () => `from conex import SimpleRSTDP, Dopamine, Payoff, PreTrace, PostTrace
-SimpleRSTDP(a_plus=${state.a_plus}, a_minus=${state.a_minus}, tau_c=${state.tau_c})
+SimpleRSTDP(a_plus=${state.a_plus}, a_minus=${state.a_minus}, tau_c=${state.tau_c},
+            w_min=${state.w_min}, w_max=${state.w_max},
+            positive_bound="${state.bound}", negative_bound="${state.bound}")
 Dopamine(tau_dopamine=${state.tau_dopamine})
-Payoff(initial_payoff=0.0)  # set network.payoff = ${state.rewardSize} when the post fires within ${state.window} ms of a pre spike`);
+Payoff(initial_payoff=0.0)  # set network.payoff = ${state.rewardSize} ${state.rewardDelay} ms after the post spike`);
   return { destroy() { if (liveHandle) liveHandle.pause(); } };
 }

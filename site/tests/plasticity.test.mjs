@@ -191,6 +191,57 @@ test('SimpleRSTDP with negative payoff (punishment) replays the golden and depre
   assert.ok(dop < 0, `dopamine must be negative under punishment, got ${dop}`);
 });
 
+// Replay the plate's delayed-reward protocol (1x1 synapse, hard bound) and
+// compare the full weight/eligibility/dopamine trajectory against the golden.
+// The golden is float32 (CoNeX default) and the JS is float64, so over the
+// 1200-step run the drift is ~1e-6; use 1e-5 (same as the 10-step RSTDP test).
+function replayRstdpDelayed(g, eps = 1e-5) {
+  const p = g.params;
+  let w = p.w0, c = 0, dop = 0, preT = 0, postT = 0;
+  const steps = g.pre_spikes.length;
+  for (let t = 0; t < steps; t++) {
+    dop = M.dopamineStep({ dopamine_concentration: dop, tau_dopamine: p.tau_dopamine, payoff: g.payoff[t] });
+    const preS = g.pre_spikes[t], postS = g.post_spikes[t];
+    preT = M.stepTrace(preT, preS, { tau_s: p.tau_s, dt: p.dt });
+    postT = M.stepTrace(postT, postS, { tau_s: p.tau_s, dt: p.dt });
+    const dw = M.stdpDw({
+      weights: [w], pre_spike: [preS], post_spike: [postS], pre_trace: [preT], post_trace: [postT],
+      a_plus: p.a_plus, a_minus: p.a_minus, w_min: p.w_min, w_max: p.w_max,
+      positive_bound: p.bound, negative_bound: p.bound,
+    })[0];
+    const s = M.rstdpStep({ c: [c], dw: [dw], tau_c: p.tau_c, dopamine_concentration: dop });
+    c = s.c[0];
+    w += s.dwApplied[0];
+    assert.ok(close(dop, g.dopamine[t], eps), `dopamine mismatch at step ${t}`);
+    assert.ok(close(c, g.eligibility[t], eps), `eligibility mismatch at step ${t}`);
+    assert.ok(close(w, g.weights[t], eps), `weight mismatch at step ${t}`);
+  }
+  return { w, dop };
+}
+
+test('RSTDP delayed reward: the weight change shrinks as the reward delay grows (golden)', () => {
+  const d0 = replayRstdpDelayed(golden.rstdp_delayed_reward_d0);
+  const d100 = replayRstdpDelayed(golden.rstdp_delayed_reward_d100);
+  const d300 = replayRstdpDelayed(golden.rstdp_delayed_reward_d300);
+  const w0 = golden.rstdp_delayed_reward_d0.params.w0;
+  const dw0 = d0.w - w0, dw100 = d100.w - w0, dw300 = d300.w - w0;
+  // longer delay -> smaller potentiation (the eligibility has decayed more)
+  assert.ok(dw0 > dw100 && dw100 > dw300, `weight change must shrink with delay: ${dw0}, ${dw100}, ${dw300}`);
+  assert.ok(dw300 > 0, 'even a 300 ms delay still potentiates a little');
+  // the hard bound keeps the weight within [w_min, w_max]
+  for (const g of [golden.rstdp_delayed_reward_d0, golden.rstdp_delayed_reward_d100, golden.rstdp_delayed_reward_d300]) {
+    for (const x of g.weights) assert.ok(x >= g.params.w_min - 1e-9 && x <= g.params.w_max + 1e-9, `weight ${x} left [${g.params.w_min}, ${g.params.w_max}]`);
+  }
+});
+
+test('RSTDP delayed punishment lowers the weight (golden)', () => {
+  const g = golden.rstdp_delayed_punishment_d100;
+  const { w, dop } = replayRstdpDelayed(g);
+  assert.ok(w < g.params.w0, `punishment must lower the weight, got ${w} from ${g.params.w0}`);
+  assert.ok(dop < 0, `dopamine must be negative under punishment, got ${dop}`);
+  for (const x of g.weights) assert.ok(x >= g.params.w_min - 1e-9 && x <= g.params.w_max + 1e-9, 'weight must stay in bounds');
+});
+
 test('SimpleRSTDP without reward leaves weights unchanged (no dopamine)', () => {
   const r = golden.rstdp_noreward;
   // with zero payoff the dopamine stays 0, so weights must equal the init value

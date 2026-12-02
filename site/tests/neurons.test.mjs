@@ -287,6 +287,24 @@ test('fiCurve matches golden counts for lif, elif, aelif', () => {
   }
 });
 
+// The f-I plate's measured rheobases (the numbers quoted in its note) come from
+// the real CoNeX dynamics: the smallest current on a 1 pA grid that fires over a
+// fixed 500 ms window. These are the physiological defaults the plate uses.
+test('f-I plate: measured rheobases on the 1 pA grid (LIF 41, ELIF 37, AELIF 37 pA)', () => {
+  const dt = 0.1, steps = Math.round(500 / dt);
+  const base = { R: 0.5, tau: 20.0, v_reset: -55.0, v_rest: -70.0, delta: 2.0, theta_rh: -50.0, alpha: 0.0, beta: 60.0, w_tau: 30.0 };
+  const rheobase = (model, p) => {
+    for (let c = 0; c <= 120; c++) {
+      const r = simulate(model, p, c, steps, dt, p.v_rest);
+      if (r.spikes.some(Boolean)) return c;
+    }
+    return null;
+  };
+  assert.equal(rheobase('lif', { ...base, threshold: -50.0 }), 41, 'LIF rheobase');
+  assert.equal(rheobase('elif', { ...base, threshold: 0.0 }), 37, 'ELIF rheobase');
+  assert.equal(rheobase('aelif', { ...base, threshold: 0.0 }), 37, 'AELIF rheobase');
+});
+
 // --- KWTA ---
 test('kwta matches golden cases (top-k keep v, losers reset)', () => {
   const { threshold, v_reset } = S.kwta.params;

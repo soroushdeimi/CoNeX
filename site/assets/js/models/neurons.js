@@ -42,15 +42,41 @@ export const AU_DEFAULTS = {
 // Gerstner et al. Table 6.1 AdEx firing patterns. Shared for every row:
 // R=0.5 GOhm, threshold=0 mV, v_rest=-70 mV, delta=2 mV, theta_rh=-50 mV, dt=0.1 ms.
 // CoNeX names: alpha=a, beta=b, w_tau=tau_w, v_reset=u_r.
+//
+// beta is loaded as b/dt (not b): CoNeX's Euler step multiplies the whole
+// adaptation update by dt/w_tau, so each spike raises omega by beta*dt. Setting
+// beta = b/dt makes that kick equal to Gerstner's b, which is what reproduces
+// the named patterns (see patternReproduced). With beta = b the kick is b*dt
+// (0.1x) and Bursting/Irregular do not reproduce.
 export const TABLE61 = {
-  'Tonic':         { tau: 20.0, alpha: 0.0,  w_tau: 30.0,  beta: 60.0, v_reset: -55.0, I: 65.0 },
-  'Adapting':      { tau: 20.0, alpha: 0.0,  w_tau: 100.0, beta: 5.0,  v_reset: -55.0, I: 65.0 },
-  'Initial burst': { tau: 5.0,  alpha: 0.5,  w_tau: 100.0, beta: 7.0,  v_reset: -51.0, I: 65.0 },
-  'Bursting':      { tau: 5.0,  alpha: -0.5, w_tau: 100.0, beta: 7.0,  v_reset: -46.0, I: 65.0 },
-  'Irregular':     { tau: 9.9,  alpha: -0.5, w_tau: 100.0, beta: 7.0,  v_reset: -46.0, I: 65.0 },
-  'Transient':     { tau: 10.0, alpha: 1.0,  w_tau: 100.0, beta: 10.0, v_reset: -60.0, I: 65.0 },
-  'Delayed':       { tau: 5.0,  alpha: -1.0, w_tau: 100.0, beta: 10.0, v_reset: -60.0, I: 25.0 },
+  'Tonic':         { tau: 20.0, alpha: 0.0,  w_tau: 30.0,  beta: 600.0, v_reset: -55.0, I: 65.0 },
+  'Adapting':      { tau: 20.0, alpha: 0.0,  w_tau: 100.0, beta: 50.0,  v_reset: -55.0, I: 65.0 },
+  'Initial burst': { tau: 5.0,  alpha: 0.5,  w_tau: 100.0, beta: 70.0,  v_reset: -51.0, I: 65.0 },
+  'Bursting':      { tau: 5.0,  alpha: -0.5, w_tau: 100.0, beta: 70.0,  v_reset: -46.0, I: 65.0 },
+  'Irregular':     { tau: 9.9,  alpha: -0.5, w_tau: 100.0, beta: 70.0,  v_reset: -46.0, I: 65.0 },
+  'Transient':     { tau: 10.0, alpha: 1.0,  w_tau: 100.0, beta: 100.0, v_reset: -60.0, I: 65.0 },
+  'Delayed':       { tau: 5.0,  alpha: -1.0, w_tau: 100.0, beta: 100.0, v_reset: -60.0, I: 25.0 },
 };
+
+// Per-pattern criteria on firingStats output, from the measured CoNeX runs at
+// dt=0.1 ms (beta = b/dt). A row is "reproduced" only if its signature holds.
+const PATTERN_CRITERIA = {
+  'Tonic': (s) => s.cv != null && s.cv < 0.1,
+  'Adapting': (s) => s.late != null && s.late > 1.2 * s.early,
+  'Initial burst': (s) => s.early != null && s.early < 0.3 * s.late,
+  'Bursting': (s) => s.cv != null && s.cv > 1,
+  'Irregular': (s) => s.cv != null && s.cv > 1,
+  'Transient': (s) => s.n < 15 && s.late != null && s.late > 3 * s.early,
+  'Delayed': (s) => s.first_t != null && s.first_t > 100,
+};
+
+// True if the measured spike statistics for `name` satisfy that pattern's
+// criteria. Returns false for an unknown pattern or insufficient spikes.
+export function patternReproduced(name, stats) {
+  const crit = PATTERN_CRITERIA[name];
+  if (!crit || stats.n < 2) return false;
+  return crit(stats);
+}
 
 function assertPositive(name, value) {
   if (typeof value !== 'number' || !isFinite(value) || value <= 0) {

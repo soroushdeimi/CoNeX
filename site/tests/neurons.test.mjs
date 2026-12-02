@@ -29,6 +29,7 @@ import {
   kwtaNarration,
   spikeTimes,
   firingStats,
+  patternReproduced,
 } from '../assets/js/models/neurons.js';
 
 const golden = JSON.parse(readFileSync(new URL('golden/neurons.json', import.meta.url), 'utf8'));
@@ -498,37 +499,42 @@ test('Delayed: first spike much later than Tonic', () => {
   assert.ok(d.first_t > 3 * t.first_t, `Delayed first spike ${d.first_t} should be > 3*Tonic ${t.first_t}`);
 });
 
-// Bursting and Irregular do NOT reproduce their named patterns with CoNeX's AELIF
-// at dt=0.1 ms: both fire nearly regularly (low CV, no ISI clusters). These tests
-// assert the ACTUAL (non-bursting, non-irregular) behavior so the plate can label
-// the rows honestly. See DOUBTS.
-test('Bursting: NOT reproduced (fires nearly regularly, low CV)', () => {
+// With beta = b/dt (the golden rows), Bursting and Irregular DO reproduce their
+// named patterns: the ISI distribution is two-cluster (CV > 1).
+test('Bursting: reproduced (two-cluster ISI distribution, CV > 1)', () => {
   const s = rowStats('Bursting');
-  assert.ok(s.cv < 0.2, `Bursting CV=${s.cv} is low -> not a two-cluster ISI distribution`);
+  assert.ok(s.cv > 1, `Bursting CV=${s.cv} should be > 1 (bursty)`);
 });
 
-test('Irregular: NOT reproduced (fires nearly regularly, low CV)', () => {
+test('Irregular: reproduced (irregular ISIs, CV > 1)', () => {
   const s = rowStats('Irregular');
-  assert.ok(s.cv < 0.2, `Irregular CV=${s.cv} is low -> ISIs are not irregular`);
+  assert.ok(s.cv > 1, `Irregular CV=${s.cv} should be > 1 (irregular)`);
+});
+
+// Every Table 6.1 row, loaded with beta = b/dt, reproduces its named pattern
+// under the plate's own criteria (patternReproduced).
+test('all seven Table 6.1 rows reproduce their named pattern (beta = b/dt)', () => {
+  for (const name of Object.keys(S.phys_aelif)) {
+    assert.ok(patternReproduced(name, rowStats(name)), `${name} should reproduce at beta = b/dt`);
+  }
 });
 
 // CoNeX's Euler step multiplies the whole adaptation update by dt/w_tau, so each
-// spike raises omega by beta*dt, not by beta as in Gerstner's AdEx. With the
-// jump restored to beta (beta scaled by 1/dt), the named patterns come back:
-// the ISI CV of Bursting and Irregular rises above 1, while the CoNeX jump
-// keeps them below 0.2.
+// spike raises omega by beta*dt. The golden rows use beta = b/dt (kick = b). If
+// beta is scaled back down by dt (kick = b*dt, the "CoNeX jump"), Bursting and
+// Irregular collapse to near-regular firing (CV < 0.2) and no longer reproduce.
 function rowCv(name, betaScale) {
   const g = S.phys_aelif[name];
   const r = simulate('aelif', { ...g.params, beta: g.params.beta * betaScale }, g.current, g.steps, g.dt, g.params.v_rest);
   return firingStats(spikeTimes(r.spikes, g.dt)).cv;
 }
 
-test('Bursting: ISI CV > 1 with jump b (beta/dt), < 0.2 with the CoNeX jump', () => {
-  assert.ok(rowCv('Bursting', 1 / 0.1) > 1, `Bursting CV=${rowCv('Bursting', 1 / 0.1)} should be > 1 with jump b`);
-  assert.ok(rowCv('Bursting', 1) < 0.2, `Bursting CV=${rowCv('Bursting', 1)} should be < 0.2 with the CoNeX jump`);
+test('Bursting: CV > 1 at beta = b/dt, < 0.2 with the CoNeX jump (beta scaled by dt)', () => {
+  assert.ok(rowCv('Bursting', 1) > 1, `Bursting CV=${rowCv('Bursting', 1)} should be > 1 at beta = b/dt`);
+  assert.ok(rowCv('Bursting', 0.1) < 0.2, `Bursting CV=${rowCv('Bursting', 0.1)} should be < 0.2 with the CoNeX jump`);
 });
 
-test('Irregular: ISI CV > 1 with jump b (beta/dt), < 0.2 with the CoNeX jump', () => {
-  assert.ok(rowCv('Irregular', 1 / 0.1) > 1, `Irregular CV=${rowCv('Irregular', 1 / 0.1)} should be > 1 with jump b`);
-  assert.ok(rowCv('Irregular', 1) < 0.2, `Irregular CV=${rowCv('Irregular', 1)} should be < 0.2 with the CoNeX jump`);
+test('Irregular: CV > 1 at beta = b/dt, < 0.2 with the CoNeX jump (beta scaled by dt)', () => {
+  assert.ok(rowCv('Irregular', 1) > 1, `Irregular CV=${rowCv('Irregular', 1)} should be > 1 at beta = b/dt`);
+  assert.ok(rowCv('Irregular', 0.1) < 0.2, `Irregular CV=${rowCv('Irregular', 0.1)} should be < 0.2 with the CoNeX jump`);
 });

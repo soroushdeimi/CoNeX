@@ -395,12 +395,7 @@ export function mount(root, ui) {
 
   function codeSnippet() {
     const p = params();
-    return `import os, sys
-# The editable CoNeX install points at the main checkout; this worktree has the
-# HH behavior, so put it (three levels up from this snippet) on the path first.
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
-
-import torch
+    return `import torch
 from pymonntorch import Network, NeuronGroup
 from conex.behaviors.neurons.neuron_types.hh_neurons import HH
 from conex.behaviors.network.time_resolution import TimeResolution

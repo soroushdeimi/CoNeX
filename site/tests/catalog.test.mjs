@@ -20,7 +20,7 @@ const PLATES_DIR = join(SITE_DIR, 'assets', 'plates');
 // The approved first release, in Live Studio order (catalog order, then plate order).
 const EXPECTED_VISIBLE = [
   'neuron-lif', 'neuron-elif', 'neuron-aelif', 'neuron-hh', 'neuron-fi', 'neuron-homeostasis',
-  'enc-poisson', 'syn-stdp', 'syn-istdp', 'syn-rstdp',
+  'enc-poisson', 'syn-stdp', 'syn-istdp', 'syn-rstdp', 'syn-delay-stdp',
 ];
 
 // Load the catalogs exactly the way site/assets/js/catalog.js does: the
@@ -53,7 +53,7 @@ function publishedIds() {
   return publishedCatalogs().flatMap((c) => c.plates.map((p) => p.id));
 }
 
-test('the published set is exactly the ten approved plates, in Live Studio order', () => {
+test('the published set is exactly the eleven approved plates, in Live Studio order', () => {
   assert.deepEqual(publishedIds(), EXPECTED_VISIBLE);
 });
 

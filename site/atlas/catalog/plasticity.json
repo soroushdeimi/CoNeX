@@ -36,6 +36,14 @@
       "learning_rules": ["SimpleRSTDP"]
     },
     {
+      "id": "syn-delay-stdp",
+      "title": "STDP with axonal delays",
+      "summary": "A population of input channels through different axonal delays; STDP selects the delays that make the pattern arrive as one coincidence.",
+      "level": "advanced",
+      "conex": ["DelayInitializer", "NeuronAxon", "SimpleSTDP", "SimpleDendriticInput"],
+      "learning_rules": ["SimpleSTDP"]
+    },
+    {
       "id": "syn-connections",
       "title": "Dendritic connection types",
       "summary": "Weight patterns and currents for dense, sparse, one-to-one, conv2d, local2d, lateral and average-pool inputs.",

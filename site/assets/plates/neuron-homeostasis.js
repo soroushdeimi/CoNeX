@@ -5,6 +5,7 @@ import {
   makeVoltageHomeostasis,
   homeostasisNarration,
 } from '../js/models/neurons.js';
+import { eventVisible } from '../js/anim.js';
 
 export const meta = {
   id: 'neuron-homeostasis',
@@ -71,7 +72,10 @@ export function mount(root, ui) {
   // --- live model state: the real group, stepped one dt at a time ---
   let vs, thresholds, hos, rng, t, iteration;
   const spikeRing = []; // {t, j} for the last WINDOW ms (for the rate meter + raster)
+  const spikeReal = new Array(SIZE).fill(-Infinity); // real ms of each neuron's last spike
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
   let rateRing = [];    // {t, rate} rolling group rate (Hz)
+  let peakRate = 0;     // largest group rate so far, so the meter never clips
   // Range of the control variable (threshold for activity, v for voltage) across
   // all neurons and time, so the per-neuron ticks are spread over the real range
   // instead of all sitting at the same height.
@@ -95,6 +99,8 @@ export function mount(root, ui) {
     iteration = 0;
     spikeRing.length = 0;
     rateRing.length = 0;
+    spikeReal.fill(-Infinity);
+    peakRate = 0;
     const init = type === 'activity' ? p.threshold : p.v_rest;
     ctrlMin = init;
     ctrlMax = init;
@@ -111,7 +117,7 @@ export function mount(root, ui) {
       const pj = type === 'activity' ? { ...p, threshold: thresholds[j] } : p;
       const r = lifStep({ v: vs[j] }, pj, I, DT);
       vs[j] = r.v;
-      if (r.spike) { groupSpikes++; spikeRing.push({ t, j }); }
+      if (r.spike) { groupSpikes++; spikeRing.push({ t, j }); spikeReal[j] = nowMs(); }
       if (type === 'activity') {
         thresholds[j] = hos[j].step(r.spike, thresholds[j], iteration);
       } else {
@@ -124,6 +130,7 @@ export function mount(root, ui) {
     // rolling group rate over the last WINDOW ms
     while (spikeRing.length && spikeRing[0].t < t - WINDOW) spikeRing.shift();
     const rate = spikeRing.length / (SIZE * (WINDOW / 1000)); // Hz
+    if (rate > peakRate) peakRate = rate;
     rateRing.push({ t, rate });
     while (rateRing.length && rateRing[0].t < t - WINDOW) rateRing.shift();
   }
@@ -169,7 +176,8 @@ export function mount(root, ui) {
     ctx.clearRect(0, 0, W, H);
     const pal = {
       ink: ui.color('ink'), muted: ui.color('muted'), rule: ui.color('rule'),
-      water: ui.color('c1'), coral: ui.color('c2'), ochre: ui.color('c3'),
+      // voltage fill ink; rate trace teal; a spike coral; the threshold ochre
+      water: ui.color('ink'), coral: ui.color('c2'), ochre: ui.color('c3'),
     };
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
 
@@ -185,8 +193,8 @@ export function mount(root, ui) {
     for (let j = 0; j < SIZE; j++) {
       const cx = gx0 + (j % cols) * cellW + cellW / 2;
       const cy = gy0 + Math.floor(j / cols) * cellH + cellH / 2;
-      // flash if this neuron spiked in the last 0.5 ms of model time
-      const flashed = spikeRing.some((s) => s.j === j && s.t > t - 0.5);
+      // flash for >= 150 ms of real time after this neuron's spike
+      const flashed = eventVisible(spikeReal[j], nowMs());
       // fill level = v mapped to the circle (teal), flash coral on a spike
       const frac = Math.max(0, Math.min(1, (vs[j] - vLo) / (vHi - vLo)));
       ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2);
@@ -212,9 +220,10 @@ export function mount(root, ui) {
       // print the value for one neuron (j=0) so the scale is readable; placed
       // to the right of the tick row, clear of the tick line itself
       if (j === 0) {
+        // above the circle: at narrow widths a label to its right sits on neuron 1
         ctx.fillStyle = pal.ochre; ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-        ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-        ctx.fillText(`${th.toFixed(1)} mV`, cx + rad + 12, ty - 3);
+        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.fillText(`${th.toFixed(1)} mV`, cx, cy - rad - 10);
         // In voltage mode the target is a voltage: mark it on the same scale so
         // the student sees the control variable (v) being pulled toward it.
         if (type === 'voltage') {
@@ -225,8 +234,8 @@ export function mount(root, ui) {
           ctx.beginPath(); ctx.moveTo(cx - rad - 4, tyy); ctx.lineTo(cx + rad + 4, tyy); ctx.stroke();
           ctx.setLineDash([]);
           ctx.fillStyle = pal.coral; ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-          ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-          ctx.fillText(`target ${tgt.toFixed(1)} mV`, cx + rad + 12, tyy + 2);
+          ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+          ctx.fillText(`target ${tgt.toFixed(1)} mV`, cx, cy + rad + 18);
         }
       }
       ctx.fillStyle = pal.muted; ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -243,7 +252,8 @@ export function mount(root, ui) {
       : 0;
     const mx0 = W * 0.64, mx1 = W * 0.96, my0 = H * 0.18, my1 = H * 0.82;
     const curRate = rateRing.length ? rateRing[rateRing.length - 1].rate : 0;
-    const maxRate = Math.max(target * 3, 50);
+    // scale to the run's peak too, so a rate above 50 Hz is not clipped
+    const maxRate = Math.max(target * 3, 50, peakRate * 1.15);
     const yOf = (r) => my1 - (Math.max(0, Math.min(maxRate, r)) / maxRate) * (my1 - my0);
     // frame
     ctx.strokeStyle = pal.rule; ctx.lineWidth = 1;
@@ -332,8 +342,22 @@ net.simulate_iterations(10000)`;
     frame();
   }
 
+  // Playback only: the threshold settles after ~3 s of model time (30 s real
+  // at 1x), so a fast-forward button skips the wait without changing any step.
+  const secPlay = ui.section(controls, 'Playback');
+  let liveHandle = null;
+  const ffBtn = ui.button(secPlay, {
+    label: 'fast-forward ×10',
+    onClick: () => {
+      if (!liveHandle) return;
+      const on = !liveHandle.fastForwarding();
+      liveHandle.setFastForward(on);
+      ffBtn.textContent = on ? 'normal speed ×1' : 'fast-forward ×10';
+    },
+  });
+
   buildState();
-  ui.live(figures, {
+  liveHandle = ui.live(figures, {
     dt: DT, unit: 'ms', modelPerSecond: MODEL_PER_SECOND, windowSize: WINDOW,
     step, reset, onFrame: frame,
   });

@@ -213,6 +213,16 @@ export function liveSteps(acc, dtMs, modelPerSecond, dt) {
 // says "(slowed)".
 export const LIVE_MAX_STEPS = 2000;
 
+// Playback-only fast-forward: multiply the model time per real second. The
+// simulation step dt is untouched, so the same model time is always the same
+// number of steps.
+export const FAST_FORWARD_FACTOR = 10;
+export function playbackRate(modelPerSecond, fastForward = false) {
+  const base = typeof modelPerSecond === 'function' ? modelPerSecond() : modelPerSecond;
+  if (!Number.isFinite(base)) return 0;
+  return base * (fastForward ? FAST_FORWARD_FACTOR : 1);
+}
+
 // Ease-in-out (smoothstep): 0 at 0, 1 at 1, flat at both ends.
 // Out-of-range input is clamped; NaN maps to 0.
 export function ease(f) {

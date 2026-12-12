@@ -1,4 +1,5 @@
 import { DEFAULTS, TABLE61, aelifStep, spikeTimes, firingStats, aelifNarration, dropletCount, patternReproduced } from '../js/models/neurons.js';
+import { eventVisible } from '../js/anim.js';
 
 export const meta = {
   id: 'neuron-aelif',
@@ -57,8 +58,9 @@ export function mount(root, ui) {
   // --- live model state (the real AELIF, stepped one dt at a time) ---
   let state = { v: params().v_rest, omega: 0.0 };
   let t = 0;
-  let lastSpikeT = null;
+  let lastSpikeReal = -Infinity; // real ms; a spike flash is held for >= 150 ms
   const ring = []; // {t, v, omega, spike} for the last WINDOW ms
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
   function step() {
     const p = params();
@@ -66,7 +68,7 @@ export function mount(root, ui) {
     const r = aelifStep(state, p, I, DT);
     state = { v: r.v, omega: r.omega };
     t += DT;
-    if (r.spike) lastSpikeT = t;
+    if (r.spike) lastSpikeReal = nowMs();
     ring.push({ t, v: r.v, omega: r.omega, spike: r.spike });
     while (ring.length && ring[0].t < t - WINDOW) ring.shift();
   }
@@ -74,7 +76,7 @@ export function mount(root, ui) {
   function reset() {
     state = { v: params().v_rest, omega: 0.0 };
     t = 0;
-    lastSpikeT = null;
+    lastSpikeReal = -Infinity;
     ring.length = 0;
   }
 
@@ -130,11 +132,12 @@ export function mount(root, ui) {
     }
     const pal = {
       ink: ui.color('ink'), muted: ui.color('muted'), rule: ui.color('rule'),
-      water: ui.color('c1'), tap: ui.color('c3'), leak: ui.color('c4'),
-      adapt: ui.color('c4'), coral: ui.color('c2'),
+      // voltage ink; input ochre; leak indigo; adaptation purple; a spike coral
+      water: ui.color('ink'), tap: ui.color('c3'), leak: ui.color('c4'),
+      adapt: ui.color('c6'), coral: ui.color('c2'),
     };
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
-    const splashing = vNow <= p.v_reset + 1e-9;
+    const splashing = eventVisible(lastSpikeReal, nowMs());
 
     // ---- main bucket (v) on the left ----
     // Reserve a left margin wide enough for the level labels (measured), so they
@@ -155,8 +158,9 @@ export function mount(root, ui) {
     const yOf = (val) => yBot - ((val - p.v_rest) / (p.threshold - p.v_rest)) * (yBot - yRim);
     const level = Math.max(0, Math.min(1, (vNow - p.v_rest) / (p.threshold - p.v_rest)));
     const yWater = yBot - level * (yBot - yRim);
-    ctx.fillStyle = splashing ? pal.coral : pal.water;
-    ctx.globalAlpha = 0.82;
+    // a light tint of the voltage colour; the spike is the coral rim flash
+    ctx.fillStyle = pal.water;
+    ctx.globalAlpha = 0.18;
     ctx.fillRect(bx + 2, yWater, bw - 4, yBot - yWater);
     ctx.globalAlpha = 1;
     ctx.strokeStyle = pal.ink; ctx.lineWidth = 1.5;
@@ -189,9 +193,8 @@ export function mount(root, ui) {
     ctx.beginPath(); ctx.moveTo(cx, 44); ctx.lineTo(cx, yWater - 2); ctx.stroke();
     ctx.fillStyle = pal.tap; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
     ctx.fillText(`input R·I/τ = ${input.toFixed(2)} mV/ms`, cx, 34);
-    // v readout inside the water (white on the teal fill), clamped so it stays
-    // in the bucket even when the level is low.
-    ctx.fillStyle = '#ffffff'; ctx.font = mono;
+    // v readout inside the water (ink on the light tint)
+    ctx.fillStyle = pal.ink; ctx.font = mono;
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(`v = ${vNow.toFixed(1)} mV`, bx + 6, Math.min(yWater + 4, yBot - 14));
     // spike rim flash
@@ -263,10 +266,10 @@ export function mount(root, ui) {
     const xs = ring.map((s) => s.t);
     const ys = ring.map((s) => s.v);
     const ws = ring.map((s) => s.omega);
-    figV.draw([{ x: xs, y: ys, label: 'v', color: 'c1', style: 'line' }],
+    figV.draw([{ x: xs, y: ys, label: 'v', color: 'ink', style: 'line' }],
       { xRange: [t - WINDOW, t], hlines: [{ y: p.threshold, label: 'threshold' }] });
-    figW.draw([{ x: xs, y: ws, label: 'w', color: 'c4', style: 'line' }], { xRange: [t - WINDOW, t] });
-    hero.narration(aelifNarration({ v: state.v, omega: state.omega, p, I, splashing: state.v <= p.v_reset + 1e-9 }));
+    figW.draw([{ x: xs, y: ws, label: 'w', color: 'c6', style: 'line' }], { xRange: [t - WINDOW, t] });
+    hero.narration(aelifNarration({ v: state.v, omega: state.omega, p, I, splashing: eventVisible(lastSpikeReal, nowMs()) }));
   }
 
   function codeSnippet() {

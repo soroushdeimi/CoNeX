@@ -1,5 +1,6 @@
-import { DEFAULTS, elifStep, elifExpTerm, elifPhaseLine, elifFixedPoints, elifNarration, dropletCount, splashActive } from '../js/models/neurons.js';
+import { DEFAULTS, elifStep, elifExpTerm, elifPhaseLine, elifFixedPoints, elifNarration, dropletCount } from '../js/models/neurons.js';
 import { computeTicks } from '../js/core.js';
+import { eventVisible, elifPlaybackRate, SLOW_MOTION_FACTOR } from '../js/anim.js';
 
 export const meta = {
   id: 'neuron-elif',
@@ -11,7 +12,9 @@ export const meta = {
 const P = { ...DEFAULTS };
 const DT = 0.1;      // ms, fixed integration step
 const WINDOW = 100;  // ms of model time kept on screen
-const MODEL_PER_SECOND = 100;
+// 30 ms of model time per real second: ~2 spikes per second at I = 65 pA, and
+// playback slows x5 more inside the take-off band (see elifPlaybackRate).
+const MODEL_PER_SECOND = 30;
 
 export function mount(root, ui) {
   const { controls, figures, notes } = ui.layout(root);
@@ -42,9 +45,10 @@ export function mount(root, ui) {
   // --- live model state (the real ELIF, stepped one dt at a time) ---
   let state = { v: params().v_rest };
   let t = 0;
-  let lastSpikeT = null;
+  let lastSpikeReal = -Infinity; // real ms; a spike flash is held for >= 150 ms
   const ring = []; // {t, v, spike} for the last WINDOW ms
   const rng = ui.rng(1); // seeded rng for the decorative droplets only
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
   function step() {
     const p = params();
@@ -52,7 +56,7 @@ export function mount(root, ui) {
     const r = elifStep(state, p, I, DT);
     state = { v: r.v };
     t += DT;
-    if (r.spike) lastSpikeT = t;
+    if (r.spike) lastSpikeReal = nowMs();
     ring.push({ t, v: r.v, spike: r.spike });
     while (ring.length && ring[0].t < t - WINDOW) ring.shift();
   }
@@ -60,7 +64,7 @@ export function mount(root, ui) {
   function reset() {
     state = { v: params().v_rest };
     t = 0;
-    lastSpikeT = null;
+    lastSpikeReal = -Infinity;
     ring.length = 0;
     drops.length = 0;
   }
@@ -148,13 +152,16 @@ export function mount(root, ui) {
     }
     const pal = {
       ink: ui.color('ink'), muted: ui.color('muted'), rule: ui.color('rule'),
-      water: ui.color('c1'), tap: ui.color('c3'), leak: ui.color('c4'),
-      pump: ui.color('c6'), coral: ui.color('c2'),
+      // voltage ink; input ochre; leak indigo; the excitatory pump green; a spike coral
+      water: ui.color('ink'), tap: ui.color('c3'), leak: ui.color('c4'),
+      pump: ui.color('c5'), coral: ui.color('c2'),
     };
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     // splashing is true only within 0.5 ms of a real spike (not on the first
     // frame, where v_rest can equal v_reset and the old test would misfire).
-    const splashing = splashActive(t, lastSpikeT, 0.5);
+    const splashing = eventVisible(lastSpikeReal, nowMs());
+    // playback-only slow motion; the simulation step dt is unchanged
+    const slowMo = elifPlaybackRate(vNow, p, MODEL_PER_SECOND) < MODEL_PER_SECOND;
 
     // ---- left: phase line ----
     const split = W * 0.56;
@@ -250,8 +257,9 @@ export function mount(root, ui) {
     const yOf = (val) => yBot - ((val - p.v_rest) / (p.threshold - p.v_rest)) * (yBot - yRim);
     const level = Math.max(0, Math.min(1, (vNow - p.v_rest) / (p.threshold - p.v_rest)));
     const yWater = yBot - level * (yBot - yRim);
-    ctx.fillStyle = splashing ? pal.coral : pal.water;
-    ctx.globalAlpha = 0.82;
+    // a light tint of the voltage colour; the spike is the coral rim flash
+    ctx.fillStyle = pal.water;
+    ctx.globalAlpha = 0.18;
     ctx.fillRect(bx0 + 2, yWater, bw - 4, yBot - yWater);
     ctx.globalAlpha = 1;
     ctx.strokeStyle = pal.ink; ctx.lineWidth = 1.5;
@@ -304,9 +312,8 @@ export function mount(root, ui) {
     ctx.stroke();
     ctx.fillStyle = pal.pump; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillText(`pump ${pump.toFixed(2)} mV/ms`, cx, yBot + 28);
-    // v readout: inside the water (white on the teal fill), clamped so it stays
-    // in the bucket even when the level is low.
-    ctx.fillStyle = '#ffffff'; ctx.font = mono;
+    // v readout: inside the water (ink on the light tint)
+    ctx.fillStyle = pal.ink; ctx.font = mono;
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(`v = ${vNow.toFixed(1)} mV`, bx0 + 6, Math.min(yWater + 4, yBot - 14));
     // spike rim flash
@@ -323,6 +330,12 @@ export function mount(root, ui) {
     ctx.fillStyle = pal.pump;
     for (const d of drops) if (d.kind === 'pump') { ctx.globalAlpha = Math.max(0, 1 - d.life / d.maxLife); ctx.beginPath(); ctx.arc(d.x, d.y, 2.2, 0, Math.PI * 2); ctx.fill(); }
     ctx.globalAlpha = 1;
+
+    if (slowMo) {
+      ctx.fillStyle = pal.muted; ctx.font = '11px system-ui, sans-serif';
+      ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+      ctx.fillText(`slow motion ×${SLOW_MOTION_FACTOR}`, W - 8, 8);
+    }
   }
 
   // --- frame ---
@@ -346,9 +359,9 @@ export function mount(root, ui) {
 
     const xs = ring.map((s) => s.t);
     const ys = ring.map((s) => s.v);
-    figV.draw([{ x: xs, y: ys, label: 'v', color: 'c1', style: 'line' }],
+    figV.draw([{ x: xs, y: ys, label: 'v', color: 'ink', style: 'line' }],
       { xRange: [t - WINDOW, t], hlines: [{ y: p.threshold, label: 'threshold' }] });
-    hero.narration(elifNarration({ v: state.v, p, I, splashing: splashActive(t, lastSpikeT, 0.5) }));
+    hero.narration(elifNarration({ v: state.v, p, I, splashing: eventVisible(lastSpikeReal, nowMs()) }));
   }
 
   function codeSnippet() {
@@ -379,8 +392,9 @@ net.simulate_iterations(1000)`;
   // Compute the phase line before ui.live: the runner may call onFrame at mount.
   computePhase();
   ui.live(figures, {
-    dt: DT, unit: 'ms', modelPerSecond: MODEL_PER_SECOND, windowSize: WINDOW,
-    step, reset, onFrame: frame,
+    dt: DT, unit: 'ms',
+    modelPerSecond: () => elifPlaybackRate(state.v, params(), MODEL_PER_SECOND),
+    windowSize: WINDOW, step, reset, onFrame: frame,
   });
   frame();
   hero.onResize(frame);

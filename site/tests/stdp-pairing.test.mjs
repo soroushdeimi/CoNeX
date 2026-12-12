@@ -161,6 +161,22 @@ test('playbackPhase: window then gap, repeating', () => {
   assert.equal(P.playbackPhase(cycle + 1), 'window');
 });
 
+// --- whole-run weight auto-zoom ---------------------------------------------
+
+test('weightRange zooms around the data and always includes w0', () => {
+  // a small change on a 0..1 axis must still be visible: the range is ~0.05 wide
+  const [lo, hi] = P.weightRange(0.5, [0.5000, 0.5031, 0.5062]);
+  assert.ok(hi - lo < 0.05, `range ${lo}..${hi} is not zoomed`);
+  assert.ok(lo <= 0.5 && hi >= 0.5062, 'w0 and the data must both be inside');
+  // a never-moving weight still gets a readable band around w0
+  const [a, b] = P.weightRange(0.5, [0.5, 0.5]);
+  assert.ok(a <= 0.5 && b >= 0.5);
+  assert.ok(b - a >= 0.004, 'degenerate range has no headroom');
+  // the range follows a weight that leaves the nominal [0, 1] interval
+  const [c, d] = P.weightRange(0.5, [0.5, 1.2]);
+  assert.ok(c <= 0.5 && d >= 1.2);
+});
+
 // --- narration --------------------------------------------------------------
 
 test('pairingNarration names the phase correctly', () => {

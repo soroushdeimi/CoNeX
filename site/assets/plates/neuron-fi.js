@@ -1,4 +1,5 @@
 import { DEFAULTS, simulate, lifStep, lifRateAnalytic } from '../js/models/neurons.js';
+import { eventFlash } from '../js/anim.js';
 
 export const meta = {
   id: 'neuron-fi',
@@ -56,7 +57,8 @@ export function mount(root, ui) {
     const elif = { ...b, threshold: cThExp.get() };
     const aelif = { ...b, threshold: cThExp.get() };
     const series = [];
-    const colors = { lif: 'c1', elif: 'c2', aelif: 'c4' };
+    // categorical model colours; the bucket is neutral voltage and the flash coral
+    const colors = { lif: 'c1', elif: 'c6', aelif: 'c4' };
     const rheobase = {};
     for (const [model, p] of [['lif', lif], ['elif', elif], ['aelif', aelif]]) {
       const y = CURRENTS.map((c) => rate(model, p, c, dt));
@@ -120,7 +122,8 @@ export function mount(root, ui) {
   const HERO_SLOWDOWN = 40; // model ms advanced per real ms (slowed so spikes are visible)
   let heroV = P.v_rest;
   let lastReal = 0;
-  let flash = 0; // 0..1, decays after a spike
+  let flashReal = -Infinity; // real ms; the spike flash is held >= 150 ms
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
   function lifParams() {
     const b = base();
@@ -135,11 +138,10 @@ export function mount(root, ui) {
     while (modelMs >= HERO_DT && guard < 2000) {
       const r = lifStep({ v: heroV }, p, I, HERO_DT);
       heroV = r.v;
-      if (r.spike) flash = 1;
+      if (r.spike) flashReal = nowMs();
       modelMs -= HERO_DT;
       guard++;
     }
-    flash = Math.max(0, flash - dtReal * 4);
   }
 
   function drawHero(I) {
@@ -148,10 +150,11 @@ export function mount(root, ui) {
     ctx.clearRect(0, 0, W, H);
     const pal = {
       ink: ui.color('ink'), muted: ui.color('muted'), rule: ui.color('rule'),
-      water: ui.color('c1'), coral: ui.color('c2'), ochre: ui.color('c3'),
+      water: ui.color('ink'), coral: ui.color('c2'), ochre: ui.color('c3'),
     };
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     const f = rateAt(I); // Hz at the current sweep current
+    const flash = eventFlash(flashReal, nowMs(), 150, 100);
 
     // ---- left: current dial (semicircle) ----
     const dcx = W * 0.26, dcy = H * 0.62, dr = Math.min(70, W * 0.16);
@@ -184,8 +187,9 @@ export function mount(root, ui) {
     const p = lifParams();
     const level = Math.max(0, Math.min(1, (heroV - p.v_rest) / (p.threshold - p.v_rest)));
     const yWater = yBot - level * (yBot - yRim);
-    ctx.fillStyle = flash > 0 ? pal.coral : pal.water;
-    ctx.globalAlpha = 0.82;
+    // a light tint of the voltage colour; the spike is the coral rim flash
+    ctx.fillStyle = pal.water;
+    ctx.globalAlpha = 0.18;
     ctx.fillRect(bx + 2, yWater, bw - 4, yBot - yWater);
     ctx.globalAlpha = 1;
     ctx.strokeStyle = pal.ink; ctx.lineWidth = 2;
@@ -205,6 +209,7 @@ export function mount(root, ui) {
     if (yBot - yWater >= 16) {
       ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       const vtxt = `v = ${heroV.toFixed(1)} mV`;
+      ctx.fillStyle = pal.ink;
       ctx.fillText(vtxt, ui.fitText(ctx, vtxt, bx + 6, W), yWater + 4);
     }
     ctx.fillStyle = pal.muted; ctx.textAlign = 'center'; ctx.textBaseline = 'top';

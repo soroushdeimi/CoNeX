@@ -9,6 +9,7 @@ import {
   membranePolarity,
   hhNarration,
 } from '../js/models/hh.js';
+import { eventFlash } from '../js/anim.js';
 
 export const meta = {
   id: 'neuron-hh',
@@ -58,11 +59,12 @@ export function mount(root, ui) {
   const naParticles = [], kParticles = [];
   let naAcc = 0, kAcc = 0;
   let lastNow = 0;
-  let spikeGlow = 0; // 1 on a spike, decays each frame
+  let lastSpikeReal = -Infinity; // real ms; the spike glow is held for >= 150 ms
   // Smoothed gate values, used ONLY for the drawn flap angles (the numbers
   // shown are always the raw model sample).
   const sm = { m: 0, h: 0, n: 0 };
   const rng = ui.rng(1234);
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
   function reset() {
     state = hhInitialState(params());
@@ -73,7 +75,7 @@ export function mount(root, ui) {
     naParticles.length = 0;
     kParticles.length = 0;
     naAcc = 0; kAcc = 0;
-    spikeGlow = 0;
+    lastSpikeReal = -Infinity;
     sm.m = state.m; sm.h = state.h; sm.n = state.n;
   }
 
@@ -86,7 +88,7 @@ export function mount(root, ui) {
     state = { v: r.v, m: r.m, h: r.h, n: r.n };
     t += DT;
     last = { t, v: r.v, m: r.m, h: r.h, n: r.n, spike: r.spike };
-    if (r.spike) spikeGlow = 1;
+    if (r.spike) lastSpikeReal = nowMs();
     ring.push(last);
     while (ring.length && ring[0].t < t - WINDOW) ring.shift();
   }
@@ -107,7 +109,7 @@ export function mount(root, ui) {
     // The threshold is 0 mV: the dashed line marks it, and the y-axis 0 tick
     // plus the notes give its value. No on-plot label — the trace crosses 0 mV
     // on every spike, so a left-edge label would run through the v trace.
-    figV.draw([{ x, y: ring.map((s) => s.v), label: 'v', color: 'c1', style: 'line' }],
+    figV.draw([{ x, y: ring.map((s) => s.v), label: 'v', color: 'ink', style: 'line' }],
       { xRange, yRange: [V_MIN, V_MAX], hlines: [{ y: P.threshold, label: '' }] });
     // Gate colours follow the ion: m and h are the Na+ gates (c2, the Na colour
     // used for I_Na and the Na pores), n is the K+ gate (c4, the K colour used
@@ -145,7 +147,7 @@ export function mount(root, ui) {
     ctx.clearRect(0, 0, W, H);
     const pal = {
       ink: ui.color('ink'), muted: ui.color('muted'), rule: ui.color('rule'),
-      na: ui.color('c2'), k: ui.color('c4'), v: ui.color('c1'),
+      na: ui.color('c2'), k: ui.color('c4'), v: ui.color('ink'),
     };
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
 
@@ -165,14 +167,14 @@ export function mount(root, ui) {
     ctx.fillRect(0, yBot, W, H - yBot);
     ctx.globalAlpha = 1;
 
-    // spike glow along the membrane
-    if (spikeGlow > 0.01) {
+    // spike glow along the membrane (held 150 ms, then fades over 150 ms)
+    const glow = eventFlash(lastSpikeReal, nowMs(), 150, 150);
+    if (glow > 0.01) {
       ctx.strokeStyle = pal.na;
-      ctx.globalAlpha = 0.5 * spikeGlow;
+      ctx.globalAlpha = 0.5 * glow;
       ctx.lineWidth = 10;
       ctx.beginPath(); ctx.moveTo(0, bandMid); ctx.lineTo(W, bandMid); ctx.stroke();
       ctx.globalAlpha = 1;
-      spikeGlow *= 0.85; // fades over ~150 ms of real time
     }
 
     // lipid bilayer: two rows of head circles with tails
@@ -225,8 +227,9 @@ export function mount(root, ui) {
     const lab = heroLabels(last, params());
     ctx.fillStyle = pal.ink; ctx.font = mono; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(`v = ${last.v.toFixed(1)} mV`, 8, 8);
-    ctx.fillText(`I_Na = ${lab.i_Na.toFixed(2)} uA/cm2`, 8, 22);
-    ctx.fillText(`I_K = ${lab.i_K.toFixed(2)} uA/cm2`, 8, 36);
+    // 3 significant digits: the current changes every frame, so 5 digits are noise
+    ctx.fillText(`I_Na = ${lab.i_Na.toPrecision(3)} uA/cm2`, 8, 22);
+    ctx.fillText(`I_K = ${lab.i_K.toPrecision(3)} uA/cm2`, 8, 36);
     ctx.textAlign = 'right';
     ctx.fillText('outside (extracellular)', W - 8, 8);
     ctx.fillText('inside (cytoplasm)', W - 8, H - 18);

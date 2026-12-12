@@ -97,7 +97,12 @@ export function mount(root, ui) {
     el.appendChild(cap);
     return cap;
   };
-  addCaption(rasterFig, 'row = pixel (r*16 + c)');
+  // Raster rows are pixels ordered brightest first, so a latency code reads as
+  // a diagonal (bright pixels spike sooner) and a rate code is densest on top.
+  const order = Array.from({ length: N }, (_, i) => i).sort((a, b) => img[b] - img[a] || a - b);
+  const rowOf = new Array(N);
+  order.forEach((p, k) => { rowOf[p] = k; });
+  addCaption(rasterFig, 'rows: pixels, brightest at the top');
   addCaption(inCanvas.canvas.parentElement, '1. Input intensity (0-1)');
   const reconCap = addCaption(countCanvas.canvas.parentElement, '2. Current window (fresh draw)');
 
@@ -168,12 +173,12 @@ export function mount(root, ui) {
   function renderInput() {
     const ctx = inCanvas.ctx;
     ctx.clearRect(0, 0, inCanvas.width, inCanvas.height);
-    drawGridAt(ctx, img, centerGeom(inCanvas.width, inCanvas.height), 0, 1, ui.color('c1'));
+    drawGridAt(ctx, img, centerGeom(inCanvas.width, inCanvas.height), 0, 1, ui.color('c3'));
   }
 
   function drawHero() {
     const ctx = hero.ctx, W = hero.width, H = hero.height;
-    const c1 = ui.color('c1'), c2 = ui.color('c2'), ink = ui.color('ink');
+    const stimulus = ui.color('c3'), c2 = ui.color('c2'), ink = ui.color('ink');
     ctx.clearRect(0, 0, W, H);
     const now = nowMs();
 
@@ -181,7 +186,7 @@ export function mount(root, ui) {
     const R = bandGeom(W, H, 0.50, 0.85);
 
     // input image (left)
-    drawGridAt(ctx, img, L, 0, 1, c1);
+    drawGridAt(ctx, img, L, 0, 1, stimulus);
 
     // coral flash on the exact pixel that spiked (decays over FLASH_MS)
     for (let i = 0; i < N; i++) {
@@ -239,7 +244,7 @@ export function mount(root, ui) {
     const local = t % T;
     const sp = windowSpikes(k);
     const ticks = [];
-    for (let s = 0; s < local; s++) for (let i = 0; i < N; i++) if (sp[s * N + i]) ticks.push([s, i]);
+    for (let s = 0; s < local; s++) for (let i = 0; i < N; i++) if (sp[s * N + i]) ticks.push([s, rowOf[i]]);
     raster.draw(ticks, N, T, { xRange: [0, T] });
     hero.narration(A.encNarration(state.encoder));
   }

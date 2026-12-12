@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import {
   encodeHash, decodeHash, rng, computeTicks, niceNum, dataRange, fmtTick,
   formatValue, listenerList, clampTime, playerAdvance, playerInteger, playerShownTime,
-  playerSpeedFromPos, playerPosFromSpeed, liveSteps, LIVE_MAX_STEPS, ease,
-  readoutText, colorBarLabels,
+  playerSpeedFromPos, playerPosFromSpeed, liveSteps, LIVE_MAX_STEPS, playbackRate,
+  FAST_FORWARD_FACTOR, ease, readoutText, colorBarLabels,
 } from '../assets/js/core.js';
 
 // --- URL-hash encode/decode ------------------------------------------------
@@ -367,6 +367,30 @@ test('liveSteps maps invalid input to 0 steps and a clean accumulator', () => {
   assert.deepEqual(liveSteps(0, Infinity, 100, 1), { steps: 0, acc: 0 });
   assert.deepEqual(liveSteps(0, 100, 100, 0), { steps: 0, acc: 0 });
   assert.deepEqual(liveSteps(0, 100, 100, -1), { steps: 0, acc: 0 });
+});
+
+test('playbackRate multiplies the playback rate by 10 only when fast-forwarding', () => {
+  assert.equal(FAST_FORWARD_FACTOR, 10);
+  assert.equal(playbackRate(200, false), 200);
+  assert.equal(playbackRate(200, true), 2000);
+  assert.equal(playbackRate(() => 100, true), 1000); // a plate's rate function
+  assert.equal(playbackRate(NaN, true), 0); // bad input -> no steps, no NaN
+});
+
+test('fast-forward changes real time per frame, not steps per model time', () => {
+  // 50 ms of model time is 500 steps of 0.1 ms either way; fast-forward just
+  // delivers them in 10x fewer frames (5 ms frames at 2000 ms/s vs 50 ms at 200).
+  function run(rate, frameMs) {
+    let acc = 0, t = 0, steps = 0;
+    while (t < 50 - 1e-9) {
+      const r = liveSteps(acc, frameMs, rate, 0.1);
+      acc = r.acc;
+      for (let i = 0; i < r.steps; i++) { t += 0.1; steps++; }
+    }
+    return steps;
+  }
+  assert.equal(run(playbackRate(200, false), 50), 500);
+  assert.equal(run(playbackRate(200, true), 5), 500);
 });
 
 test('LIVE_MAX_STEPS is the per-frame cap of ui.live', () => {

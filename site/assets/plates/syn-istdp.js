@@ -32,6 +32,7 @@ export function mount(root, ui) {
   const hero = ui.hero(figures, { height: 300 });
   const ratePlot = ui.plot(figures, { height: 200, xLabel: 'time', xUnit: 'ms', yLabel: 'post rate', yUnit: 'Hz' });
   const weightPlot = ui.plot(figures, { height: 200, xLabel: 'time', xUnit: 'ms', yLabel: 'inhibitory weight', yUnit: 'a.u.' });
+  const spikeRaster = ui.raster(figures, { height: 120, xLabel: 'time', xUnit: 'ms' });
 
   const p = { ...DEFAULTS };
   let rng = M.mulberry32(state.seed);
@@ -41,7 +42,9 @@ export function mount(root, ui) {
   let t = 0;
   const spikeTimes = []; // model time of each post spike
   const ring = []; // {t, rate, w}
-  let lastExc = 0, lastInh = 0; // 1 if the input fired this step (for the hero flash)
+  let lastExc = 0, lastInh = 0; // 1 if the input fired this step (used below)
+  let lastExcReal = -Infinity, lastInhReal = -Infinity; // held >= 150 ms for the flash
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
   function rate() {
     const lo = t - state.window;
@@ -58,6 +61,8 @@ export function mount(root, ui) {
     const pre = rng() < (state.f_pre * DT) / 1000 ? 1 : 0;
     const exc = rng() < (state.f_exc * DT) / 1000 ? 1 : 0;
     lastInh = pre; lastExc = exc;
+    if (pre) lastInhReal = nowMs();
+    if (exc) lastExcReal = nowMs();
     const decay = Math.exp(-DT / state.tau_syn);
     iExc = iExc * decay + exc * state.I_exc;
     iInh = iInh * decay + pre * w * state.I_inh;
@@ -84,11 +89,12 @@ export function mount(root, ui) {
     rng = M.mulberry32(state.seed);
     v = p.v_rest; w = state.w0; preT = 0; postT = 0; iExc = 0; iInh = 0;
     t = 0; spikeTimes.length = 0; ring.length = 0; lastExc = 0; lastInh = 0;
+    lastExcReal = -Infinity; lastInhReal = -Infinity;
   }
 
   function drawHero() {
     const ctx = hero.ctx, W = hero.width, H = hero.height;
-    const c1 = ui.color('c1'), c2 = ui.color('c2'), c5 = ui.color('c5');
+    const c1 = ui.color('c1'), c2 = ui.color('c2'), c4 = ui.color('c4'), c5 = ui.color('c5');
     const ink = ui.color('ink'), muted = ui.color('muted');
     ctx.clearRect(0, 0, W, H);
     const last = ring.length ? ring[ring.length - 1] : { rate: 0, w };
@@ -107,30 +113,30 @@ export function mount(root, ui) {
       ctx.closePath(); ctx.fill();
     };
     arrow(inX, excY, postX - r, postY - 6, c5);
-    // inhibitory synapse: thickness = weight
+    // inhibitory synapse: thickness = weight (inhibition is indigo)
     const sw = A.istdpSynapsePx(w, 1);
-    ctx.strokeStyle = c2; ctx.lineWidth = sw;
+    ctx.strokeStyle = c4; ctx.lineWidth = sw;
     ctx.beginPath(); ctx.moveTo(inX, inhY); ctx.lineTo(postX - r, postY + 6); ctx.stroke();
-    arrow(inX, inhY, postX - r, postY + 6, c2);
+    arrow(inX, inhY, postX - r, postY + 6, c4);
     // input nodes flash on their real spikes
     const node = (x, y, color, on) => {
       ctx.save(); if (on) { ctx.shadowColor = color; ctx.shadowBlur = 14; }
       ctx.fillStyle = on ? color : muted;
       ctx.beginPath(); ctx.arc(x, y, on ? 9 : 6, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     };
-    node(inX, excY, c5, lastExc === 1);
-    node(inX, inhY, c2, lastInh === 1);
+    node(inX, excY, c5, A.eventVisible(lastExcReal, nowMs()));
+    node(inX, inhY, c4, A.eventVisible(lastInhReal, nowMs()));
     // post neuron: halo = how far above target it is firing
     const maxRate = Math.max(30, state.rho * 2);
     const over = A.clamp01(Math.max(0, last.rate - state.rho) / (maxRate - state.rho));
-    ctx.save(); ctx.shadowColor = c1; ctx.shadowBlur = 6 + 24 * over;
-    ctx.fillStyle = c1; ctx.beginPath(); ctx.arc(postX, postY, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    ctx.save(); ctx.shadowColor = c2; ctx.shadowBlur = 6 + 24 * over;
+    ctx.fillStyle = c2; ctx.beginPath(); ctx.arc(postX, postY, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     ctx.font = '12px system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillStyle = c5; ctx.fillText('excitatory (+)', inX, excY - 26);
-    ctx.fillStyle = c2; ctx.fillText('inhibitory (−)', inX, inhY + 14);
+    ctx.fillStyle = c4; ctx.fillText('inhibitory (−)', inX, inhY + 14);
     // weight badge on the inhibitory edge
-    ctx.fillStyle = c2; ctx.font = '11px ui-monospace, monospace';
+    ctx.fillStyle = c4; ctx.font = '11px ui-monospace, monospace';
     ctx.fillText('w = ' + w.toFixed(3), (inX + postX) / 2, inhY + 10);
     ctx.fillStyle = ink; ctx.font = '12px system-ui, sans-serif';
     ctx.fillText('post LIF', postX, postY + r + 4);
@@ -163,7 +169,10 @@ export function mount(root, ui) {
     ratePlot.draw([{ x: xs, y: ring.map((r) => r.rate), label: 'post rate', color: 'c1' }], { xRange: [t - state.window, t], yRange: [0, rMax], hlines: [{ y: state.rho, label: 'target rho' }] });
     let wMin = 0, wMax = 1;
     for (const r of ring) { wMin = Math.min(wMin, r.w); wMax = Math.max(wMax, r.w); }
-    weightPlot.draw([{ x: xs, y: ring.map((r) => r.w), label: 'weight', color: 'c2' }], { xRange: [t - state.window, t], yRange: [wMin, wMax] });
+    weightPlot.draw([{ x: xs, y: ring.map((r) => r.w), label: 'weight', color: 'c4' }], { xRange: [t - state.window, t], yRange: [wMin, wMax] });
+    // one strip: the post neuron's own spikes in the shown window
+    const lo = t - state.window;
+    spikeRaster.draw(spikeTimes.filter((s) => s >= lo).map((s) => [s, 0]), 1, t, { xRange: [lo, t] });
   }
 
   function onFrame() {
@@ -192,15 +201,26 @@ export function mount(root, ui) {
   ui.number(sec, { key: 'seed', label: 'seed', unit: '', value: state.seed, onInput: (v) => { state.seed = v; liveHandle && liveHandle.reset(); } });
 
   let liveHandle = null;
+  // Playback only: the equilibrium takes many seconds of real time, so ×10
+  // shows it without changing any simulation step.
+  const ffBtn = ui.button(sec, {
+    label: 'fast-forward ×10',
+    onClick: () => {
+      if (!liveHandle) return;
+      const on = !liveHandle.fastForwarding();
+      liveHandle.setFastForward(on);
+      ffBtn.textContent = on ? 'normal speed ×1' : 'fast-forward ×10';
+    },
+  });
   liveHandle = ui.live(controls, {
-    dt: DT, unit: 'ms', modelPerSecond: 2000, windowSize: state.window,
+    dt: DT, unit: 'ms', modelPerSecond: 200, windowSize: state.window,
     step, reset, onFrame,
   });
 
   hero.onResize(onFrame);
   ui.onTheme(onFrame);
 
-  ui.note(notes, `Symmetric inhibitory STDP (iSTDP) tunes the strength of inhibition so that a postsynaptic neuron settles at a target firing rate <var>rho</var>. Here the post neuron is a real CoNeX LIF driven by Poisson excitatory input and an inhibitory current through the iSTDP weight. When the post neuron fires above target the weight grows to suppress it; below target the weight shrinks. This is a homeostatic mechanism that stabilizes network activity around a set point. The hero shows the two inputs converging on the post neuron (the inhibitory synapse thickness is the weight) and a needle rate meter moving toward the target rho. The defaults start above target, so the first thing you see is the inhibition growing until the rate falls to rho.`);
+  ui.note(notes, `Symmetric inhibitory STDP (iSTDP) tunes the strength of inhibition so that a postsynaptic neuron settles at a target firing rate <var>rho</var>. Here the post neuron is a real CoNeX LIF driven by Poisson excitatory input and an inhibitory current through the iSTDP weight. When the post neuron fires above target the weight grows to suppress it; below target the weight shrinks. This is a homeostatic mechanism that stabilizes network activity around a set point. The hero shows the two inputs converging on the post neuron (the inhibitory synapse thickness is the weight) and a needle rate meter moving toward the target rho. This is a rate-level plate: the strip under the plots is the post neuron's own spike train, and the default playback (200 ms of model time per real second) is slow enough to see single post spikes; use fast-forward ×10 to watch the equilibrium. The defaults start above target, so the first thing you see is the inhibition growing until the rate falls to rho.`);
   ui.equation(notes, `<var>dw</var> = lr · [ <var>pre_spike</var>·(<var>alpha</var> − <var>post_trace</var>)·sign + <var>pre_trace</var>·<var>post_spike</var> ], &nbsp; <var>alpha</var> = 2·<var>rho</var>·tau_s / 1000, &nbsp; sign = −1 (inhibitory)`);
   ui.note(notes, `Input model: each excitatory spike adds a current of I_exc (pA) and each inhibitory (pre) spike adds w·I_inh (pA); both decay with time constant tau_syn (ms). The LIF is in mV/ms/pA (neurons.js, Gerstner et al. Table 6.1: R=0.5 GOhm, v_rest=−70 mV, threshold=0 mV). The drive is chosen so the free-running rate (w=0) is well above rho and rho is reachable with w in [0,1]; the values are not from a specific dataset. CoNeX's SimpleiSTDP has no weight bound, so this plate clamps w at 0 (a negative "inhibitory" weight would act as excitation). The learning rate here (0.05) is 5000x the CoNeX default (1e-5) so the weight moves on a timescale a student can watch; the rule's form is unchanged. The rate is measured over the last ${state.window} ms. Because that rate is a delayed, noisy estimate, the weight does not settle to a single value but oscillates around its equilibrium — a property of any rate-based homeostatic controller, not a defect. ML analogy: a gain controller that adjusts a feedback weight to hold an output at a reference. The analogy breaks because the "error" is a spike trace versus a target, not a scalar loss, and the update is driven by spike timing.`);
   ui.code(notes, () => `from conex import SimpleiSTDP, PreTrace, PostTrace, LIF

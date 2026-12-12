@@ -129,6 +129,18 @@ export function measuredDwForOffset(d, { a_plus, a_minus, tau_s, dt = 1, w0 = 0.
   return dw;
 }
 
+// The y-range for the whole-run weight plot: tight around the data and w0 so a
+// small weight change is visible, with at least minPad of headroom.
+export function weightRange(w0, weights, padFrac = 0.15, minPad = 0.002) {
+  let lo = w0, hi = w0;
+  for (const w of weights) {
+    if (w < lo) lo = w;
+    if (w > hi) hi = w;
+  }
+  const pad = Math.max(minPad, (hi - lo) * padFrac);
+  return [lo - pad, hi + pad];
+}
+
 // Format a number to 4 significant digits.
 export function fmt4(x) {
   if (!Number.isFinite(x)) return String(x);

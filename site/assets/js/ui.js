@@ -1,5 +1,26 @@
 // Shared UI + plotting API for the CoNeX site. See .worker/CONTRACT.md.
-import { encodeHash, decodeHash, rng, computeTicks, dataRange, fmtTick, formatValue, listenerList, clampTime, playerAdvance, playerInteger, playerShownTime, playerSpeedFromPos, playerPosFromSpeed, liveSteps, LIVE_MAX_STEPS, ease, readoutText, colorBarLabels } from './core.js';
+//
+// Colour rule (one meaning per colour on a plate; tokens are ui.color names):
+//   pre neuron (spike, trace, lane)        c1 teal
+//   post neuron / one neuron's spike       c2 coral
+//   activity & rate readouts               c1 teal
+//   membrane voltage v                     ink line / light ink fill (neutral)
+//   potentiation (+dw, LTP)                c5 green
+//   depression (-dw, LTD)                  c4 indigo
+//   Na+ (current, particles, m/h gates)    c2 coral
+//   K+ (current, particles, n gate)        c4 indigo
+//   leak (passive flow)                    c4 indigo
+//   adaptation current w                   c6 purple
+//   dopamine > 0 / dopamine < 0            c4 indigo / c6 purple
+//   eligibility trace c                    c3 ochre
+//   excitatory input or synapse            c5 green
+//   inhibitory input or synapse            c4 indigo
+//   external input current / stimulus      c3 ochre
+//   synapse weight (neutral harness)       ink
+// On one plate a colour carries only one of these meanings; a neutral ink line
+// is a value, a muted line is a reference.
+import { encodeHash, decodeHash, rng, computeTicks, dataRange, fmtTick, formatValue, listenerList, clampTime, playerAdvance, playerInteger, playerShownTime, playerSpeedFromPos, playerPosFromSpeed, liveSteps, LIVE_MAX_STEPS, playbackRate, ease, readoutText, colorBarLabels } from './core.js';
+import { heldCaption } from './anim.js';
 
 const THEME_KEY = 'conex-theme';
 const SPEED_KEY = 'conex-speed';
@@ -517,8 +538,10 @@ export function plot(parent, { height = 260, xLabel = 'x', yLabel = 'y', xUnit =
       ctx.setLineDash([]);
       ctx.fillStyle = pal.muted;
       ctx.textAlign = 'left';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(hl.label, ax.x0 + 4, py - 2);
+      // a reference line near the top keeps its label below the line (on canvas)
+      const above = py - ax.y1 > 14;
+      ctx.textBaseline = above ? 'bottom' : 'top';
+      ctx.fillText(hl.label, ax.x0 + 4, above ? py - 2 : py + 2);
     }
     for (const vl of opts.vlines || []) {
       const px = ax.sx(vl.x);
@@ -997,6 +1020,7 @@ export function live(parent, { dt, unit = 'ms', modelPerSecond, windowSize, step
   let raf = 0;
   let lastTs = 0;
   let slowed = false;
+  let fastForward = false;
 
   const wrap = document.createElement('div');
   wrap.className = 'ui-live';
@@ -1050,7 +1074,10 @@ export function live(parent, { dt, unit = 'ms', modelPerSecond, windowSize, step
     const dtMs = lastTs ? ts - lastTs : 0;
     lastTs = ts;
     if (dtMs > 0) {
-      const r = liveSteps(acc, dtMs, speed * modelPerSecond, dt);
+      // modelPerSecond may be a function, so a plate can slow playback around
+      // a fast event; fast-forward only changes the rate (the step size dt is
+      // unchanged, so the simulation is identical).
+      const r = liveSteps(acc, dtMs, speed * playbackRate(modelPerSecond, fastForward), dt);
       acc = r.acc;
       slowed = r.steps > LIVE_MAX_STEPS;
       const n = Math.min(r.steps, LIVE_MAX_STEPS);
@@ -1105,7 +1132,11 @@ export function live(parent, { dt, unit = 'ms', modelPerSecond, windowSize, step
     matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!reduced) play();
 
-  return { play, pause, playing: () => playing, reset: resetAll, t: () => t };
+  return {
+    play, pause, playing: () => playing, reset: resetAll, t: () => t,
+    setFastForward(on) { fastForward = !!on; },
+    fastForwarding() { return fastForward; },
+  };
 }
 
 // AMENDMENT 5: the large hero canvas at the top of the figures column.
@@ -1120,6 +1151,8 @@ export function hero(parent, { height = 320 } = {}) {
   const cap = document.createElement('figcaption');
   cap.className = 'ui-narration';
   st.fig.appendChild(cap);
+  let shown = null; // the held caption state {text, since}
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
   return {
     get canvas() { return st.canvas; },
     get ctx() { return st.ctx; },
@@ -1129,7 +1162,8 @@ export function hero(parent, { height = 320 } = {}) {
       return listeners.add(fn);
     },
     narration(text) {
-      cap.textContent = text;
+      shown = heldCaption(shown, text, nowMs());
+      if (cap.textContent !== shown.text) cap.textContent = shown.text;
     },
   };
 }

@@ -4,6 +4,81 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as A from '../assets/js/anim.js';
+import { liveSteps } from '../assets/js/core.js';
+
+// --- event persistence ------------------------------------------------------
+
+test('eventVisible holds a spike event for the full 150 ms, then drops it', () => {
+  assert.equal(A.eventVisible(null, 1000), false);
+  assert.equal(A.eventVisible(-Infinity, 1000), false);
+  assert.equal(A.eventVisible(1000, 999), false); // not yet
+  assert.equal(A.eventVisible(1000, 1000), true); // at the event
+  assert.equal(A.eventVisible(1000, 1149), true); // still held
+  assert.equal(A.eventVisible(1000, 1150), false); // 150 ms is over
+  assert.equal(A.eventVisible(1000, 2000, 2000), true); // custom hold
+  assert.equal(A.eventVisible(1000, NaN), false); // bad clock -> no ghost flash
+});
+
+test('eventFlash holds at full strength, then fades to zero', () => {
+  assert.equal(A.eventFlash(null, 1000), 0);
+  assert.equal(A.eventFlash(1000, 1000), 1);
+  assert.equal(A.eventFlash(1000, 1149), 1); // full during the hold
+  assert.equal(A.eventFlash(1000, 1225), 0.5); // half way through the 150 ms fade
+  assert.equal(A.eventFlash(1000, 1450), 0); // faded out
+});
+
+test('heldCaption keeps a caption for 700 ms before a replacement appears', () => {
+  let s = A.heldCaption(null, 'pre fires first', 0);
+  assert.equal(s.text, 'pre fires first');
+  // a new caption at 100 ms is not shown yet
+  s = A.heldCaption(s, 'post fires next', 100);
+  assert.equal(s.text, 'pre fires first');
+  assert.equal(s.since, 0);
+  // still held at 699 ms
+  s = A.heldCaption(s, 'post fires next', 699);
+  assert.equal(s.text, 'pre fires first');
+  // at 700 ms the replacement appears and starts its own timer
+  s = A.heldCaption(s, 'post fires next', 700);
+  assert.equal(s.text, 'post fires next');
+  assert.equal(s.since, 700);
+  // a repeated caption does not reset the timer
+  s = A.heldCaption(s, 'post fires next', 900);
+  assert.equal(s.since, 700);
+  // the next change must wait another 700 ms from 700
+  s = A.heldCaption(s, 'weight rises', 1300);
+  assert.equal(s.text, 'post fires next');
+  s = A.heldCaption(s, 'weight rises', 1400);
+  assert.equal(s.text, 'weight rises');
+});
+
+test('elifPlaybackRate is 5x slower only inside the take-off band', () => {
+  const p = { theta_rh: -50, threshold: 0 };
+  assert.equal(A.elifPlaybackRate(-60, p, 100), 100); // below take-off
+  assert.equal(A.elifPlaybackRate(-50, p, 100), 100); // at theta_rh: not yet
+  assert.equal(A.elifPlaybackRate(-49.9, p, 100), 20); // in the band
+  assert.equal(A.elifPlaybackRate(-0.1, p, 100), 20);
+  assert.equal(A.elifPlaybackRate(0, p, 100), 100); // at/above detection threshold
+});
+
+test('slow motion changes the real time per step, not the steps per model time', () => {
+  // 20 ms of model time at dt = 0.1 ms is always 200 steps; only the frame rate
+  // that delivers them changes (fast: 1 ms frames at 100 ms/s; slow: 5 ms frames
+  // at 20 ms/s).
+  function run(rate, frameMs) {
+    let acc = 0, t = 0, steps = 0;
+    while (t < 20 - 1e-9) {
+      const r = liveSteps(acc, frameMs, rate, 0.1);
+      acc = r.acc;
+      for (let i = 0; i < r.steps; i++) { t += 0.1; steps++; }
+    }
+    return { t, steps };
+  }
+  const fast = run(100, 1);
+  const slow = run(20, 5);
+  assert.equal(fast.steps, 200);
+  assert.equal(slow.steps, 200);
+  assert.ok(Math.abs(fast.t - 20) < 1e-9 && Math.abs(slow.t - 20) < 1e-9);
+});
 
 // --- syn-stdp ---
 

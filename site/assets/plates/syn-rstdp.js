@@ -34,7 +34,7 @@ export function mount(root, ui) {
 
   ui.tryThis(figures, 'Try this: raise the <b>reward delay</b> and watch the weight change shrink — past about tau_c the reward arrives too late and the weight barely moves. Or hit <b>punishment (−1)</b> and watch the same causal pairing weaken instead of strengthen.');
 
-  const hero = ui.hero(figures, { height: 350 });
+  const hero = ui.hero(figures, { height: 430 });
   const weightPlot = ui.plot(figures, { height: 200, xLabel: 'time', xUnit: 's', yLabel: 'weight', yUnit: 'a.u.' });
   const dopPlot = ui.plot(figures, { height: 180, xLabel: 'time', xUnit: 'ms', yLabel: 'dopamine', yUnit: 'a.u.' });
   const eligPlot = ui.plot(figures, { height: 180, xLabel: 'time', xUnit: 'ms', yLabel: 'eligibility c', yUnit: 'a.u.' });
@@ -100,7 +100,8 @@ export function mount(root, ui) {
     const c4 = ui.color('c4'), c5 = ui.color('c5'), c6 = ui.color('c6');
     const ink = ui.color('ink'), muted = ui.color('muted');
     ctx.clearRect(0, 0, W, H);
-    const tl = timeline();
+    const center = T.activePeriodCenter(t, { period: state.period });
+    const tl = T.rstdpTimelineState(t, hist, { center, offset: state.offset, rewardDelay: state.rewardDelay, period: state.period });
     if (!tl) return;
     const { preT: preSpikeT, postT: postSpikeT, rewardT, windowStart, windowEnd, readout } = tl;
     const span = windowEnd - windowStart;
@@ -108,8 +109,11 @@ export function mount(root, ui) {
     const sx = (tt) => mL + ((tt - windowStart) / span) * (W - mL - mR);
     const inWin = (tt) => tt >= windowStart && tt <= windowEnd;
 
-    // lane geometry: line at y, curve band y+10 .. y+10+bandH
-    const preY = 66, postY = 138, cY = 200, dopY = 258, bandH = 34;
+    // lane geometry: line at y, curve band y+10 .. y+10+bandH. On phones the
+    // lanes move down so the fixed read-out panel has the top band to itself.
+    const topOffset = W < 500 ? 70 : 0;
+    const preY = 66 + topOffset, postY = 138 + topOffset;
+    const cY = 200 + topOffset, dopY = 258 + topOffset, bandH = 34;
     const bandTop = (y) => y + 10, bandBot = (y) => y + 10 + bandH;
 
     // --- cumulative readout (top): w and Δw since start ---
@@ -125,7 +129,7 @@ export function mount(root, ui) {
     const wFrac = state.w_max > state.w_min ? (w - state.w_min) / (state.w_max - state.w_min) : 0.5;
     ctx.save();
     ctx.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.min(1, wFrac));
-    ctx.fillStyle = c3;
+    ctx.fillStyle = ink; // the synapse is a neutral harness
     ctx.fillRect(cx - sw / 2, preY, sw, postY - preY);
     ctx.restore();
     for (const [y, color, name] of [[preY, c1, 'pre'], [postY, c2, 'post']]) {
@@ -138,12 +142,12 @@ export function mount(root, ui) {
     ctx.fillStyle = ink; ctx.font = '12px system-ui, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillText(`w = ${T.fmt4(w)}`, cx, postY + r + 6);
-    // the Δw pop next to the synapse at the reward (c5 potentiate, c6 depress);
+    // the Δw pop next to the synapse at the reward (c5 potentiate, c4 depress);
     // shows the total from this reward (the accumulated change, not one step)
     if (readout) {
       const popAge = t - readout.t;
       if (popAge < 40) {
-        ctx.fillStyle = readout.total >= 0 ? c5 : c6;
+        ctx.fillStyle = readout.total >= 0 ? c5 : c4;
         ctx.font = '13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
         ctx.fillText(`${readout.total >= 0 ? '+' : ''}${T.fmt4(readout.total)}`, cx, preY - r - 4);
       }
@@ -251,25 +255,32 @@ export function mount(root, ui) {
       ctx.fillText(`reward (${state.rewardDelay} ms)`, Math.max(mL, Math.min(W - mR, rx)), preY - 30);
     }
 
-    // --- reward read-out: dot on the c curve + box with the real numbers ---
-    const drawReadout = (ro, dim) => {
-      if (!ro || !inWin(ro.t)) return;
-      const rx = sx(ro.t);
-      const a = cMax > 0 ? ro.cLeft / cMax : 0;
+    // --- reward read-out: one fixed panel with the last reward's numbers. The
+    // dot + dashed line mark it only while it lies in the shown window. ---
+    const readoutLines = (ro) => [
+      `at the reward: c left ${T.fmt4(ro.cLeft)} × dopamine ${T.fmt4(ro.dopPeak)}`,
+      `→ ${ro.stepDw >= 0 ? '+' : ''}${T.fmt4(ro.stepDw)} this step`,
+      `total from this reward: ${ro.total >= 0 ? '+' : ''}${T.fmt4(ro.total)}`,
+    ];
+    if (readout && inWin(readout.t)) {
+      const rx = sx(readout.t);
+      const a = cMax > 0 ? readout.cLeft / cMax : 0;
       const ry = bandBot(cY) - Math.max(0, Math.min(1, a)) * bandH;
       ctx.save();
-      if (dim) ctx.globalAlpha = 0.45;
       ctx.setLineDash([4, 3]); ctx.strokeStyle = ink; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(rx, preY - 16); ctx.lineTo(rx, bandBot(dopY)); ctx.stroke();
       ctx.fillStyle = c3;
       ctx.beginPath(); ctx.arc(rx, ry, 4, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
-      const l1 = `at the reward: c left ${T.fmt4(ro.cLeft)} × dopamine ${T.fmt4(ro.dopPeak)}`;
-      const l2 = `→ ${ro.stepDw >= 0 ? '+' : ''}${T.fmt4(ro.stepDw)} this step`;
-      const l3 = `total from this reward: ${ro.total >= 0 ? '+' : ''}${T.fmt4(ro.total)}`;
-      labelBox(W - mR - 250, 34, [l1, l2, l3], ink, dim, muted);
-    };
-    if (readout) drawReadout(readout, false);
+    }
+    // keep the last reward's panel up until the next reward replaces it
+    const prevTl = center > 0
+      ? T.rstdpTimelineState(t, hist, { center: center - state.period, offset: state.offset, rewardDelay: state.rewardDelay, period: state.period })
+      : null;
+    const panelRo = readout || (prevTl && prevTl.readout);
+    // wide: below the time axis, clear of the reward label; phone: top band
+    const panelY = W < 500 ? 34 : hero.height - 76;
+    if (panelRo) labelBox(W - mR - 250, panelY, readoutLines(panelRo), ink, false, muted);
 
     // --- x-axis: model time in the window ---
     ctx.strokeStyle = muted; ctx.lineWidth = 1;
@@ -283,17 +294,6 @@ export function mount(root, ui) {
     }
     ctx.fillText('time (ms)', ui.fitText(ctx, 'time (ms)', (mL + W - mR) / 2, W, 'center'), bandBot(dopY) + 34);
 
-    // --- live dopamine readout (top-right, above the read-out box); fmt4
-    // prints 0 without a sign when |x| < 5e-5, so a tiny negative never shows
-    // as "-0.0000". Only on wide layouts: at narrow widths it would collide
-    // with the cumulative label, and the value is still in the read-out box
-    // and the detail plot. ---
-    if (W >= 500) {
-      const last = hist.length ? hist[hist.length - 1] : { dop: 0 };
-      ctx.fillStyle = last.dop < 0 ? c6 : c4; ctx.font = '12px system-ui, sans-serif';
-      ctx.textAlign = 'right'; ctx.textBaseline = 'top';
-      ctx.fillText(`dopamine = ${T.fmt4(last.dop)}`, W - mR, 8);
-    }
   }
 
   function drawPlots() {
@@ -317,7 +317,7 @@ export function mount(root, ui) {
     const runY = hist.map((r) => r.w);
     let rMin = Math.min(state.w0, state.w_min, ...runY), rMax = Math.max(state.w0, state.w_max, ...runY);
     const rPad = Math.max(0.002, (rMax - rMin) * 0.15);
-    weightPlot.draw([{ x: runX, y: runY, label: '', color: 'c1' }], { xRange: [0, Math.max(0.5, t / 1000)], yRange: [rMin - rPad, rMax + rPad], hlines: [{ y: state.w0, label: 'w0' }, { y: state.w_min, label: 'w_min' }, { y: state.w_max, label: 'w_max' }] });
+    weightPlot.draw([{ x: runX, y: runY, label: '', color: 'ink' }], { xRange: [0, Math.max(0.5, t / 1000)], yRange: [rMin - rPad, rMax + rPad], hlines: [{ y: state.w0, label: 'w0' }, { y: state.w_min, label: 'w_min' }, { y: state.w_max, label: 'w_max' }] });
   }
 
   // Punishment-aware narration: the base rstdpNarration only knows positive
@@ -367,6 +367,17 @@ export function mount(root, ui) {
   ui.slider(sec, { key: 'w0', label: 'w0 (initial weight)', unit: 'a.u.', min: 0, max: 1, step: 0.05, value: state.w0, onInput: (v) => { state.w0 = v; liveHandle && liveHandle.reset(); } });
 
   let liveHandle = null;
+  // Playback only: the weight needs many pairings to move, so ×10 shows the
+  // trend without changing the simulation steps.
+  const ffBtn = ui.button(sec, {
+    label: 'fast-forward ×10',
+    onClick: () => {
+      if (!liveHandle) return;
+      const on = !liveHandle.fastForwarding();
+      liveHandle.setFastForward(on);
+      ffBtn.textContent = on ? 'normal speed ×1' : 'fast-forward ×10';
+    },
+  });
   liveHandle = ui.live(controls, {
     dt: DT, unit: 'ms', modelPerSecond: 200, windowSize: state.period,
     step, reset, onFrame,

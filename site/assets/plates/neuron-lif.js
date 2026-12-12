@@ -4,10 +4,10 @@ import {
   lifRheobase,
   bucketFlows,
   bucketLevel,
-  splashActive,
   lifNarration,
   dropletCount,
 } from '../js/models/neurons.js';
+import { eventVisible } from '../js/anim.js';
 
 export const meta = {
   id: 'neuron-lif',
@@ -19,7 +19,9 @@ export const meta = {
 const P = { ...DEFAULTS };
 const DT = 0.1;      // ms, fixed integration step (the CoNeX default used by the golden tests)
 const WINDOW = 100;  // ms of model time kept on screen (the rolling window)
-const MODEL_PER_SECOND = 100; // at 1x speed, 100 ms of model time per real second
+// 65 pA fires every ~6.8 ms, so 15 ms of model time per real second shows
+// ~2 spikes per second and the bucket fill stays readable at 1x.
+const MODEL_PER_SECOND = 15;
 
 export function mount(root, ui) {
   const { controls, figures, notes } = ui.layout(root);
@@ -51,9 +53,10 @@ export function mount(root, ui) {
   // --- live model state (the real LIF, stepped one dt at a time) ---
   let state = { v: params().v_rest };
   let t = 0;
-  let lastSpikeT = null;
+  let lastSpikeReal = -Infinity; // real ms; a spike flash is held for >= 150 ms
   const ring = []; // {t, v, spike} for the last WINDOW ms
   const rng = ui.rng(1); // seeded rng for the decorative droplets only
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
   function step() {
     const p = params();
@@ -61,7 +64,7 @@ export function mount(root, ui) {
     const r = lifStep(state, p, I, DT);
     state = { v: r.v };
     t += DT;
-    if (r.spike) lastSpikeT = t;
+    if (r.spike) lastSpikeReal = nowMs();
     ring.push({ t, v: r.v, spike: r.spike });
     while (ring.length && ring[0].t < t - WINDOW) ring.shift();
   }
@@ -69,7 +72,7 @@ export function mount(root, ui) {
   function reset() {
     state = { v: params().v_rest };
     t = 0;
-    lastSpikeT = null;
+    lastSpikeReal = -Infinity;
     ring.length = 0;
     drops.length = 0;
   }
@@ -128,10 +131,11 @@ export function mount(root, ui) {
       return;
     }
     const { input, leak } = bucketFlows({ R: p.R, I, tau: p.tau, v_rest: p.v_rest }, vNow);
-    const splashing = splashActive(t, lastSpikeT, 0.5);
+    const splashing = eventVisible(lastSpikeReal, nowMs());
     const pal = {
       ink: ui.color('ink'), muted: ui.color('muted'), rule: ui.color('rule'),
-      water: ui.color('c1'), tap: ui.color('c3'), leak: ui.color('c4'), coral: ui.color('c2'),
+      // voltage is neutral ink; the input is ochre; leak is indigo; a spike is coral
+      water: ui.color('ink'), tap: ui.color('c3'), leak: ui.color('c4'), coral: ui.color('c2'),
     };
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
 
@@ -144,8 +148,10 @@ export function mount(root, ui) {
     // Water fill from v_rest up to the REAL current level.
     const level = bucketLevel(vNow, p);
     const yWater = yBot - level * (yBot - yRim);
-    ctx.fillStyle = splashing ? pal.coral : pal.water;
-    ctx.globalAlpha = 0.82;
+    // a light tint of the voltage colour, not a heavy ink block; the spike shows
+    // as the coral rim flash + spray, so the fill keeps its level story
+    ctx.fillStyle = pal.water;
+    ctx.globalAlpha = 0.18;
     ctx.fillRect(bx + 2, yWater, bw - 4, yBot - yWater);
     ctx.globalAlpha = 1;
     // animated surface ripple
@@ -204,9 +210,9 @@ export function mount(root, ui) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillText(`leak (v − v_rest)/τ = ${leak.toFixed(2)} mV/ms`, cx, yBot + 14);
 
-    // v readout inside the water (white on the teal fill), clamped so it stays
-    // in the bucket even when the level is low.
-    ctx.fillStyle = '#ffffff';
+    // v readout inside the water (ink on the light tint); clamped so it stays
+    // in the bucket when the level is low.
+    ctx.fillStyle = pal.ink;
     ctx.font = mono;
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(`v = ${vNow.toFixed(1)} mV`, bx + 8, Math.min(yWater + 4, yBot - 14));
@@ -293,10 +299,15 @@ export function mount(root, ui) {
     // off-axis). A little headroom above the top line keeps its label on-canvas.
     const vLo = Math.min(p.v_reset, p.v_rest);
     const vHi = Math.max(p.threshold, vss) + 2;
-    fig.draw([{ x: xs, y: ys, label: 'v', color: 'c1', style: 'line' }],
+    // label v_ss only when it is clear of the threshold; near the rheobase the
+    // two lines sit on top of each other and one label would hide the other
+    const vssLines = Math.abs(vss - p.threshold) > 1.5
+      ? [{ y: vss, label: 'v_ss (steady state)' }]
+      : [];
+    fig.draw([{ x: xs, y: ys, label: 'v', color: 'ink', style: 'line' }],
       { xRange: [t - WINDOW, t], yRange: [vLo, vHi], hlines: [
         { y: p.threshold, label: 'threshold' },
-        { y: vss, label: 'v_ss (steady state)' },
+        ...vssLines,
       ] });
     const iTop = Math.max(I, ir) * 1.1 || 1;
     // No legend: the line is the flat input current and the y-axis is already
@@ -304,7 +315,7 @@ export function mount(root, ui) {
     figI.draw([{ x: xs, y: ring.map(() => I), label: '', color: 'c3', style: 'line' }],
       { xRange: [t - WINDOW, t], yRange: [0, iTop], hlines: [{ y: ir, label: 'I_rheo' }] });
 
-    hero.narration(lifNarration({ v: state.v, p, I, splashing: splashActive(t, lastSpikeT, 0.5) }));
+    hero.narration(lifNarration({ v: state.v, p, I, splashing: eventVisible(lastSpikeReal, nowMs()) }));
   }
 
   function codeSnippet() {

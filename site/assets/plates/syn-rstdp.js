@@ -125,7 +125,7 @@ export function mount(root, ui) {
     const wFrac = state.w_max > state.w_min ? (w - state.w_min) / (state.w_max - state.w_min) : 0.5;
     ctx.save();
     ctx.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.min(1, wFrac));
-    ctx.fillStyle = c3;
+    ctx.fillStyle = ink; // the synapse is a neutral harness
     ctx.fillRect(cx - sw / 2, preY, sw, postY - preY);
     ctx.restore();
     for (const [y, color, name] of [[preY, c1, 'pre'], [postY, c2, 'post']]) {
@@ -138,12 +138,12 @@ export function mount(root, ui) {
     ctx.fillStyle = ink; ctx.font = '12px system-ui, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillText(`w = ${T.fmt4(w)}`, cx, postY + r + 6);
-    // the Δw pop next to the synapse at the reward (c5 potentiate, c6 depress);
+    // the Δw pop next to the synapse at the reward (c5 potentiate, c4 depress);
     // shows the total from this reward (the accumulated change, not one step)
     if (readout) {
       const popAge = t - readout.t;
       if (popAge < 40) {
-        ctx.fillStyle = readout.total >= 0 ? c5 : c6;
+        ctx.fillStyle = readout.total >= 0 ? c5 : c4;
         ctx.font = '13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
         ctx.fillText(`${readout.total >= 0 ? '+' : ''}${T.fmt4(readout.total)}`, cx, preY - r - 4);
       }
@@ -283,17 +283,6 @@ export function mount(root, ui) {
     }
     ctx.fillText('time (ms)', ui.fitText(ctx, 'time (ms)', (mL + W - mR) / 2, W, 'center'), bandBot(dopY) + 34);
 
-    // --- live dopamine readout (top-right, above the read-out box); fmt4
-    // prints 0 without a sign when |x| < 5e-5, so a tiny negative never shows
-    // as "-0.0000". Only on wide layouts: at narrow widths it would collide
-    // with the cumulative label, and the value is still in the read-out box
-    // and the detail plot. ---
-    if (W >= 500) {
-      const last = hist.length ? hist[hist.length - 1] : { dop: 0 };
-      ctx.fillStyle = last.dop < 0 ? c6 : c4; ctx.font = '12px system-ui, sans-serif';
-      ctx.textAlign = 'right'; ctx.textBaseline = 'top';
-      ctx.fillText(`dopamine = ${T.fmt4(last.dop)}`, W - mR, 8);
-    }
   }
 
   function drawPlots() {
@@ -317,7 +306,7 @@ export function mount(root, ui) {
     const runY = hist.map((r) => r.w);
     let rMin = Math.min(state.w0, state.w_min, ...runY), rMax = Math.max(state.w0, state.w_max, ...runY);
     const rPad = Math.max(0.002, (rMax - rMin) * 0.15);
-    weightPlot.draw([{ x: runX, y: runY, label: '', color: 'c1' }], { xRange: [0, Math.max(0.5, t / 1000)], yRange: [rMin - rPad, rMax + rPad], hlines: [{ y: state.w0, label: 'w0' }, { y: state.w_min, label: 'w_min' }, { y: state.w_max, label: 'w_max' }] });
+    weightPlot.draw([{ x: runX, y: runY, label: '', color: 'ink' }], { xRange: [0, Math.max(0.5, t / 1000)], yRange: [rMin - rPad, rMax + rPad], hlines: [{ y: state.w0, label: 'w0' }, { y: state.w_min, label: 'w_min' }, { y: state.w_max, label: 'w_max' }] });
   }
 
   // Punishment-aware narration: the base rstdpNarration only knows positive

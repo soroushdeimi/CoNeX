@@ -133,7 +133,8 @@ export function mount(root, ui) {
     const splashing = eventVisible(lastSpikeReal, nowMs());
     const pal = {
       ink: ui.color('ink'), muted: ui.color('muted'), rule: ui.color('rule'),
-      water: ui.color('c1'), tap: ui.color('c3'), leak: ui.color('c4'), coral: ui.color('c2'),
+      // voltage is neutral ink; the input is ochre; leak is indigo; a spike is coral
+      water: ui.color('ink'), tap: ui.color('c3'), leak: ui.color('c4'), coral: ui.color('c2'),
     };
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
 
@@ -206,9 +207,9 @@ export function mount(root, ui) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillText(`leak (v − v_rest)/τ = ${leak.toFixed(2)} mV/ms`, cx, yBot + 14);
 
-    // v readout inside the water (white on the teal fill), clamped so it stays
+    // v readout inside the water (paper on the ink fill), clamped so it stays
     // in the bucket even when the level is low.
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = ui.color('paper');
     ctx.font = mono;
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(`v = ${vNow.toFixed(1)} mV`, bx + 8, Math.min(yWater + 4, yBot - 14));
@@ -295,7 +296,7 @@ export function mount(root, ui) {
     // off-axis). A little headroom above the top line keeps its label on-canvas.
     const vLo = Math.min(p.v_reset, p.v_rest);
     const vHi = Math.max(p.threshold, vss) + 2;
-    fig.draw([{ x: xs, y: ys, label: 'v', color: 'c1', style: 'line' }],
+    fig.draw([{ x: xs, y: ys, label: 'v', color: 'ink', style: 'line' }],
       { xRange: [t - WINDOW, t], yRange: [vLo, vHi], hlines: [
         { y: p.threshold, label: 'threshold' },
         { y: vss, label: 'v_ss (steady state)' },

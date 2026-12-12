@@ -152,8 +152,9 @@ export function mount(root, ui) {
     }
     const pal = {
       ink: ui.color('ink'), muted: ui.color('muted'), rule: ui.color('rule'),
-      water: ui.color('c1'), tap: ui.color('c3'), leak: ui.color('c4'),
-      pump: ui.color('c6'), coral: ui.color('c2'),
+      // voltage ink; input ochre; leak indigo; the excitatory pump green; a spike coral
+      water: ui.color('ink'), tap: ui.color('c3'), leak: ui.color('c4'),
+      pump: ui.color('c5'), coral: ui.color('c2'),
     };
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     // splashing is true only within 0.5 ms of a real spike (not on the first
@@ -310,9 +311,9 @@ export function mount(root, ui) {
     ctx.stroke();
     ctx.fillStyle = pal.pump; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillText(`pump ${pump.toFixed(2)} mV/ms`, cx, yBot + 28);
-    // v readout: inside the water (white on the teal fill), clamped so it stays
+    // v readout: inside the water (paper on the ink fill), clamped so it stays
     // in the bucket even when the level is low.
-    ctx.fillStyle = '#ffffff'; ctx.font = mono;
+    ctx.fillStyle = ui.color('paper'); ctx.font = mono;
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(`v = ${vNow.toFixed(1)} mV`, bx0 + 6, Math.min(yWater + 4, yBot - 14));
     // spike rim flash
@@ -358,7 +359,7 @@ export function mount(root, ui) {
 
     const xs = ring.map((s) => s.t);
     const ys = ring.map((s) => s.v);
-    figV.draw([{ x: xs, y: ys, label: 'v', color: 'c1', style: 'line' }],
+    figV.draw([{ x: xs, y: ys, label: 'v', color: 'ink', style: 'line' }],
       { xRange: [t - WINDOW, t], hlines: [{ y: p.threshold, label: 'threshold' }] });
     hero.narration(elifNarration({ v: state.v, p, I, splashing: eventVisible(lastSpikeReal, nowMs()) }));
   }

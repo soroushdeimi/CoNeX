@@ -1,4 +1,24 @@
 // Shared UI + plotting API for the CoNeX site. See .worker/CONTRACT.md.
+//
+// Colour rule (one meaning per colour on a plate; tokens are ui.color names):
+//   pre neuron (spike, trace, lane)        c1 teal
+//   post neuron / one neuron's spike       c2 coral
+//   activity & rate readouts               c1 teal
+//   membrane voltage v                     ink (neutral)
+//   potentiation (+dw, LTP)                c5 green
+//   depression (-dw, LTD)                  c4 indigo
+//   Na+ (current, particles, m/h gates)    c2 coral
+//   K+ (current, particles, n gate)        c4 indigo
+//   leak (passive flow)                    c4 indigo
+//   adaptation current w                   c6 purple
+//   dopamine > 0 / dopamine < 0            c4 indigo / c6 purple
+//   eligibility trace c                    c3 ochre
+//   excitatory input or synapse            c5 green
+//   inhibitory input or synapse            c4 indigo
+//   external input current / stimulus      c3 ochre
+//   synapse weight (neutral harness)       ink
+// On one plate a colour carries only one of these meanings; a neutral ink line
+// is a value, a muted line is a reference.
 import { encodeHash, decodeHash, rng, computeTicks, dataRange, fmtTick, formatValue, listenerList, clampTime, playerAdvance, playerInteger, playerShownTime, playerSpeedFromPos, playerPosFromSpeed, liveSteps, LIVE_MAX_STEPS, ease, readoutText, colorBarLabels } from './core.js';
 import { heldCaption } from './anim.js';
 

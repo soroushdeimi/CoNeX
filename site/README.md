@@ -4,6 +4,33 @@ A static teaching site for the [CoNeX](https://github.com/cnrl/CoNeX) library.
 Plain HTML + CSS + ES modules, no build step. It is served as-is and deployed
 to GitHub Pages from this folder.
 
+## Colour rule
+
+Every plate uses the same small colour grammar (`ui.color` tokens); on one
+plate a colour carries only one of these meanings.
+
+| meaning | colour |
+|---|---|
+| pre neuron (spike, trace, lane) | `c1` teal |
+| post neuron / one neuron's spike | `c2` coral |
+| activity & rate readouts | `c1` teal |
+| membrane voltage v | `ink` (neutral) |
+| potentiation (+Δw, LTP) | `c5` green |
+| depression (−Δw, LTD) | `c4` indigo |
+| Na+ (current, particles, m/h gates) | `c2` coral |
+| K+ (current, particles, n gate) | `c4` indigo |
+| leak (passive flow) | `c4` indigo |
+| adaptation current w | `c6` purple |
+| dopamine > 0 / dopamine < 0 | `c4` indigo / `c6` purple |
+| eligibility trace c | `c3` ochre |
+| excitatory input or synapse | `c5` green |
+| inhibitory input or synapse | `c4` indigo |
+| external input current / stimulus | `c3` ochre |
+| synapse weight (neutral harness) | `ink` (neutral) |
+
+A neutral `ink` line is a value; a `muted` line is a reference. The same table
+is at the top of `assets/js/ui.js`.
+
 ## Run locally
 
 ```bash

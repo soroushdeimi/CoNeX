@@ -168,12 +168,12 @@ export function mount(root, ui) {
   function renderInput() {
     const ctx = inCanvas.ctx;
     ctx.clearRect(0, 0, inCanvas.width, inCanvas.height);
-    drawGridAt(ctx, img, centerGeom(inCanvas.width, inCanvas.height), 0, 1, ui.color('c1'));
+    drawGridAt(ctx, img, centerGeom(inCanvas.width, inCanvas.height), 0, 1, ui.color('c3'));
   }
 
   function drawHero() {
     const ctx = hero.ctx, W = hero.width, H = hero.height;
-    const c1 = ui.color('c1'), c2 = ui.color('c2'), ink = ui.color('ink');
+    const stimulus = ui.color('c3'), c2 = ui.color('c2'), ink = ui.color('ink');
     ctx.clearRect(0, 0, W, H);
     const now = nowMs();
 
@@ -181,7 +181,7 @@ export function mount(root, ui) {
     const R = bandGeom(W, H, 0.50, 0.85);
 
     // input image (left)
-    drawGridAt(ctx, img, L, 0, 1, c1);
+    drawGridAt(ctx, img, L, 0, 1, stimulus);
 
     // coral flash on the exact pixel that spiked (decays over FLASH_MS)
     for (let i = 0; i < N; i++) {

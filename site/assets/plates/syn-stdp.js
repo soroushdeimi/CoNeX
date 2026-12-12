@@ -137,13 +137,15 @@ export function mount(root, ui) {
 
   function drawHero() {
     const ctx = hero.ctx, W = hero.width, H = hero.height;
-    const c1 = ui.color('c1'), c2 = ui.color('c2'), c3 = ui.color('c3');
+    const c1 = ui.color('c1'), c2 = ui.color('c2');
     const c4 = ui.color('c4'), c5 = ui.color('c5');
     const ink = ui.color('ink'), muted = ui.color('muted');
     ctx.clearRect(0, 0, W, H);
     const tl = timeline();
     if (!tl) return;
     const { preT: preSpikeT, postT: postSpikeT, dt, windowStart, windowEnd, readout } = tl;
+    const ltp = c5, ltd = c4; // potentiation / depression
+    const dtColor = dt > 0 ? ltp : dt < 0 ? ltd : ink;
     const span = windowEnd - windowStart;
     // left margin holds the neuron circles + synapse; the time axis starts after it
     const mL = 110, mR = 14;
@@ -180,7 +182,7 @@ export function mount(root, ui) {
     // synapse line between the circles: thickness + opacity follow w
     ctx.save();
     ctx.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.min(1, wFrac));
-    ctx.fillStyle = c3;
+    ctx.fillStyle = ink; // the synapse is a neutral harness, not a learning sign
     ctx.fillRect(cx - sw / 2, preY, sw, postY - preY);
     ctx.restore();
     // circles
@@ -259,7 +261,7 @@ export function mount(root, ui) {
     const ay = (traceBot(preY) + postY) / 2;
     if (inWin(preSpikeT) && inWin(postSpikeT) && preSpikeT !== postSpikeT) {
       const x0 = sx(Math.min(preSpikeT, postSpikeT)), x1 = sx(Math.max(preSpikeT, postSpikeT));
-      ctx.strokeStyle = ink; ctx.lineWidth = 1;
+      ctx.strokeStyle = dtColor; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(x0, ay); ctx.lineTo(x1, ay); ctx.stroke();
       const dir = x1 > x0 ? 1 : -1;
       for (const [x, s] of [[x0, -dir], [x1, dir]]) {
@@ -367,18 +369,39 @@ export function mount(root, ui) {
       { x: xs, y: ring.map((r) => r.postT), label: 'post_trace', color: 'c2' },
     ], { xRange: [t - state.window, t], yRange: [0, 1] });
     const b = (M.BOUNDS[state.bound] || M.noBound)(w, state.w_min, state.w_max);
-    const winSeries = [{ x: windowBase.map((p) => p[0]), y: windowBase.map((p) => p[1] * b), label: 'STDP window', color: 'c1' }];
+    // the window lobes carry the learning sign: LTP green, LTD indigo
+    const pos = windowBase.filter((p) => p[0] >= 0), neg = windowBase.filter((p) => p[0] <= 0);
+    const winSeries = [
+      { x: neg.map((p) => p[0]), y: neg.map((p) => p[1] * b), label: 'depression', color: 'c4' },
+      { x: pos.map((p) => p[0]), y: pos.map((p) => p[1] * b), label: 'potentiation', color: 'c5' },
+    ];
     if (state.sweep && sweepDots.length) {
-      winSeries.push({ x: sweepDots.map((d) => d.dt), y: sweepDots.map((d) => d.dw), label: 'measured Δw', color: 'c5', style: 'dots' });
+      for (const [sign, color] of [[1, 'c5'], [-1, 'c4']]) {
+        const dots = sweepDots.filter((d) => (sign > 0 ? d.dw >= 0 : d.dw < 0));
+        if (dots.length) {
+          winSeries.push({ x: dots.map((d) => d.dt), y: dots.map((d) => d.dw), label: sign > 0 ? 'measured +Δw' : 'measured −Δw', color, style: 'dots' });
+        }
+      }
     }
-    windowPlot.draw(winSeries, { xRange: [-60, 60], hlines: [{ y: 0, label: '0' }] });
-    // whole-run weight on its own axis, with w0 and the (nominal) bounds
+    // live marker for the pairing being played, at its (Δt, Δw) point
+    const tlNow = timeline();
+    let marker = null;
+    if (tlNow) {
+      const yNow = P.analyticDwAtOffset(tlNow.dt, { a_plus: state.a_plus, a_minus: state.a_minus, tau_s: state.tau_s, dt: DT }) * b;
+      marker = { x: tlNow.dt, y: yNow };
+      winSeries.push({ x: [tlNow.dt], y: [yNow], label: '', color: tlNow.dt >= 0 ? 'c5' : 'c4', style: 'dots' });
+    }
+    windowPlot.draw(winSeries, {
+      xRange: [-60, 60],
+      hlines: marker ? [{ y: 0, label: '0' }, { y: marker.y, label: '' }] : [{ y: 0, label: '0' }],
+      vlines: marker ? [{ x: marker.x, label: '' }] : [],
+    });
+    // whole-run weight auto-zoomed around the data (w0 stays as a dashed line)
     const runX = hist.map((r) => r.t / 1000);
     const runY = hist.map((r) => r.w);
-    let rMin = Math.min(state.w0, state.w_min, ...runY), rMax = Math.max(state.w0, state.w_max, ...runY);
+    let rMin = Math.min(state.w0, ...runY), rMax = Math.max(state.w0, ...runY);
     const rPad = Math.max(0.002, (rMax - rMin) * 0.15);
-    const boundLabel = state.bound === 'no_bound' ? ' (nominal)' : '';
-    weightPlot.draw([{ x: runX, y: runY, label: 'weight', color: 'c3' }], { xRange: [0, Math.max(0.5, t / 1000)], yRange: [rMin - rPad, rMax + rPad], hlines: [{ y: state.w0, label: 'w0' }, { y: state.w_min, label: 'w_min' + boundLabel }, { y: state.w_max, label: 'w_max' + boundLabel }] });
+    weightPlot.draw([{ x: runX, y: runY, label: 'weight', color: 'ink' }], { xRange: [0, Math.max(0.5, t / 1000)], yRange: [rMin - rPad, rMax + rPad], hlines: [{ y: state.w0, label: 'w0' }] });
   }
 
   function onFrame(rt) {

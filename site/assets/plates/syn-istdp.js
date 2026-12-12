@@ -93,7 +93,7 @@ export function mount(root, ui) {
 
   function drawHero() {
     const ctx = hero.ctx, W = hero.width, H = hero.height;
-    const c1 = ui.color('c1'), c2 = ui.color('c2'), c5 = ui.color('c5');
+    const c1 = ui.color('c1'), c2 = ui.color('c2'), c4 = ui.color('c4'), c5 = ui.color('c5');
     const ink = ui.color('ink'), muted = ui.color('muted');
     ctx.clearRect(0, 0, W, H);
     const last = ring.length ? ring[ring.length - 1] : { rate: 0, w };
@@ -112,11 +112,11 @@ export function mount(root, ui) {
       ctx.closePath(); ctx.fill();
     };
     arrow(inX, excY, postX - r, postY - 6, c5);
-    // inhibitory synapse: thickness = weight
+    // inhibitory synapse: thickness = weight (inhibition is indigo)
     const sw = A.istdpSynapsePx(w, 1);
-    ctx.strokeStyle = c2; ctx.lineWidth = sw;
+    ctx.strokeStyle = c4; ctx.lineWidth = sw;
     ctx.beginPath(); ctx.moveTo(inX, inhY); ctx.lineTo(postX - r, postY + 6); ctx.stroke();
-    arrow(inX, inhY, postX - r, postY + 6, c2);
+    arrow(inX, inhY, postX - r, postY + 6, c4);
     // input nodes flash on their real spikes
     const node = (x, y, color, on) => {
       ctx.save(); if (on) { ctx.shadowColor = color; ctx.shadowBlur = 14; }
@@ -124,18 +124,18 @@ export function mount(root, ui) {
       ctx.beginPath(); ctx.arc(x, y, on ? 9 : 6, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     };
     node(inX, excY, c5, A.eventVisible(lastExcReal, nowMs()));
-    node(inX, inhY, c2, A.eventVisible(lastInhReal, nowMs()));
+    node(inX, inhY, c4, A.eventVisible(lastInhReal, nowMs()));
     // post neuron: halo = how far above target it is firing
     const maxRate = Math.max(30, state.rho * 2);
     const over = A.clamp01(Math.max(0, last.rate - state.rho) / (maxRate - state.rho));
-    ctx.save(); ctx.shadowColor = c1; ctx.shadowBlur = 6 + 24 * over;
-    ctx.fillStyle = c1; ctx.beginPath(); ctx.arc(postX, postY, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    ctx.save(); ctx.shadowColor = c2; ctx.shadowBlur = 6 + 24 * over;
+    ctx.fillStyle = c2; ctx.beginPath(); ctx.arc(postX, postY, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     ctx.font = '12px system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillStyle = c5; ctx.fillText('excitatory (+)', inX, excY - 26);
-    ctx.fillStyle = c2; ctx.fillText('inhibitory (−)', inX, inhY + 14);
+    ctx.fillStyle = c4; ctx.fillText('inhibitory (−)', inX, inhY + 14);
     // weight badge on the inhibitory edge
-    ctx.fillStyle = c2; ctx.font = '11px ui-monospace, monospace';
+    ctx.fillStyle = c4; ctx.font = '11px ui-monospace, monospace';
     ctx.fillText('w = ' + w.toFixed(3), (inX + postX) / 2, inhY + 10);
     ctx.fillStyle = ink; ctx.font = '12px system-ui, sans-serif';
     ctx.fillText('post LIF', postX, postY + r + 4);
@@ -168,7 +168,7 @@ export function mount(root, ui) {
     ratePlot.draw([{ x: xs, y: ring.map((r) => r.rate), label: 'post rate', color: 'c1' }], { xRange: [t - state.window, t], yRange: [0, rMax], hlines: [{ y: state.rho, label: 'target rho' }] });
     let wMin = 0, wMax = 1;
     for (const r of ring) { wMin = Math.min(wMin, r.w); wMax = Math.max(wMax, r.w); }
-    weightPlot.draw([{ x: xs, y: ring.map((r) => r.w), label: 'weight', color: 'c2' }], { xRange: [t - state.window, t], yRange: [wMin, wMax] });
+    weightPlot.draw([{ x: xs, y: ring.map((r) => r.w), label: 'weight', color: 'c4' }], { xRange: [t - state.window, t], yRange: [wMin, wMax] });
   }
 
   function onFrame() {

@@ -173,7 +173,8 @@ export function mount(root, ui) {
     ctx.clearRect(0, 0, W, H);
     const pal = {
       ink: ui.color('ink'), muted: ui.color('muted'), rule: ui.color('rule'),
-      water: ui.color('c1'), coral: ui.color('c2'), ochre: ui.color('c3'),
+      // voltage fill ink; rate trace teal; a spike coral; the threshold ochre
+      water: ui.color('ink'), coral: ui.color('c2'), ochre: ui.color('c3'),
     };
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
 

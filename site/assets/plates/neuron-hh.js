@@ -109,7 +109,7 @@ export function mount(root, ui) {
     // The threshold is 0 mV: the dashed line marks it, and the y-axis 0 tick
     // plus the notes give its value. No on-plot label — the trace crosses 0 mV
     // on every spike, so a left-edge label would run through the v trace.
-    figV.draw([{ x, y: ring.map((s) => s.v), label: 'v', color: 'c1', style: 'line' }],
+    figV.draw([{ x, y: ring.map((s) => s.v), label: 'v', color: 'ink', style: 'line' }],
       { xRange, yRange: [V_MIN, V_MAX], hlines: [{ y: P.threshold, label: '' }] });
     // Gate colours follow the ion: m and h are the Na+ gates (c2, the Na colour
     // used for I_Na and the Na pores), n is the K+ gate (c4, the K colour used
@@ -147,7 +147,7 @@ export function mount(root, ui) {
     ctx.clearRect(0, 0, W, H);
     const pal = {
       ink: ui.color('ink'), muted: ui.color('muted'), rule: ui.color('rule'),
-      na: ui.color('c2'), k: ui.color('c4'), v: ui.color('c1'),
+      na: ui.color('c2'), k: ui.color('c4'), v: ui.color('ink'),
     };
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
 

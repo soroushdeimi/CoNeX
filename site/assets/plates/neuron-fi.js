@@ -57,7 +57,8 @@ export function mount(root, ui) {
     const elif = { ...b, threshold: cThExp.get() };
     const aelif = { ...b, threshold: cThExp.get() };
     const series = [];
-    const colors = { lif: 'c1', elif: 'c2', aelif: 'c4' };
+    // categorical model colours; the bucket is neutral voltage and the flash coral
+    const colors = { lif: 'c1', elif: 'c6', aelif: 'c4' };
     const rheobase = {};
     for (const [model, p] of [['lif', lif], ['elif', elif], ['aelif', aelif]]) {
       const y = CURRENTS.map((c) => rate(model, p, c, dt));
@@ -149,7 +150,7 @@ export function mount(root, ui) {
     ctx.clearRect(0, 0, W, H);
     const pal = {
       ink: ui.color('ink'), muted: ui.color('muted'), rule: ui.color('rule'),
-      water: ui.color('c1'), coral: ui.color('c2'), ochre: ui.color('c3'),
+      water: ui.color('ink'), coral: ui.color('c2'), ochre: ui.color('c3'),
     };
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     const f = rateAt(I); // Hz at the current sweep current
@@ -207,6 +208,7 @@ export function mount(root, ui) {
     if (yBot - yWater >= 16) {
       ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       const vtxt = `v = ${heroV.toFixed(1)} mV`;
+      ctx.fillStyle = ui.color('paper');
       ctx.fillText(vtxt, ui.fitText(ctx, vtxt, bx + 6, W), yWater + 4);
     }
     ctx.fillStyle = pal.muted; ctx.textAlign = 'center'; ctx.textBaseline = 'top';

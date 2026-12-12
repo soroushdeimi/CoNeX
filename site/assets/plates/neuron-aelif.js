@@ -132,8 +132,9 @@ export function mount(root, ui) {
     }
     const pal = {
       ink: ui.color('ink'), muted: ui.color('muted'), rule: ui.color('rule'),
-      water: ui.color('c1'), tap: ui.color('c3'), leak: ui.color('c4'),
-      adapt: ui.color('c4'), coral: ui.color('c2'),
+      // voltage ink; input ochre; leak indigo; adaptation purple; a spike coral
+      water: ui.color('ink'), tap: ui.color('c3'), leak: ui.color('c4'),
+      adapt: ui.color('c6'), coral: ui.color('c2'),
     };
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     const splashing = eventVisible(lastSpikeReal, nowMs());
@@ -191,9 +192,9 @@ export function mount(root, ui) {
     ctx.beginPath(); ctx.moveTo(cx, 44); ctx.lineTo(cx, yWater - 2); ctx.stroke();
     ctx.fillStyle = pal.tap; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
     ctx.fillText(`input R·I/τ = ${input.toFixed(2)} mV/ms`, cx, 34);
-    // v readout inside the water (white on the teal fill), clamped so it stays
+    // v readout inside the water (paper on the ink fill), clamped so it stays
     // in the bucket even when the level is low.
-    ctx.fillStyle = '#ffffff'; ctx.font = mono;
+    ctx.fillStyle = ui.color('paper'); ctx.font = mono;
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(`v = ${vNow.toFixed(1)} mV`, bx + 6, Math.min(yWater + 4, yBot - 14));
     // spike rim flash
@@ -265,9 +266,9 @@ export function mount(root, ui) {
     const xs = ring.map((s) => s.t);
     const ys = ring.map((s) => s.v);
     const ws = ring.map((s) => s.omega);
-    figV.draw([{ x: xs, y: ys, label: 'v', color: 'c1', style: 'line' }],
+    figV.draw([{ x: xs, y: ys, label: 'v', color: 'ink', style: 'line' }],
       { xRange: [t - WINDOW, t], hlines: [{ y: p.threshold, label: 'threshold' }] });
-    figW.draw([{ x: xs, y: ws, label: 'w', color: 'c4', style: 'line' }], { xRange: [t - WINDOW, t] });
+    figW.draw([{ x: xs, y: ws, label: 'w', color: 'c6', style: 'line' }], { xRange: [t - WINDOW, t] });
     hero.narration(aelifNarration({ v: state.v, omega: state.omega, p, I, splashing: eventVisible(lastSpikeReal, nowMs()) }));
   }
 

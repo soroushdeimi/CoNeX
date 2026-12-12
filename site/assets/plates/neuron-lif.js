@@ -39,7 +39,8 @@ export function mount(root, ui) {
   sec.appendChild(dtNote);
 
   const secI = ui.section(controls, 'Input current');
-  const cI = ui.slider(secI, { key: 'I', label: 'I (constant)', unit: 'pA', min: 0, max: 120, step: 1, value: 65.0 });
+  // 41 pA is just above the 40 pA rheobase: ~20 Hz, about 2 spikes per real second at 1x.
+  const cI = ui.slider(secI, { key: 'I', label: 'I (constant)', unit: 'pA', min: 0, max: 120, step: 1, value: 41.0 });
 
   function params() {
     return {

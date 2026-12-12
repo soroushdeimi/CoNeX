@@ -29,6 +29,16 @@ export function eventFlash(lastEventMs, nowMs, holdMs = EVENT_HOLD_MS, fadeMs = 
   return f > 0 ? f : 0;
 }
 
+// --- readable playback ------------------------------------------------------
+// The ELIF take-off lasts a fraction of a model millisecond, so playback slows
+// down by this factor while v is inside the take-off band. Simulation steps are
+// unchanged: only the number of steps per real second changes.
+export const SLOW_MOTION_FACTOR = 5;
+
+export function elifPlaybackRate(v, p, base) {
+  return v > p.theta_rh && v < p.threshold ? base / SLOW_MOTION_FACTOR : base;
+}
+
 // Caption hold: `candidate` replaces the shown caption only once the shown one
 // has had minMs of real time. Returns the state ({text, since}) to keep.
 export function heldCaption(state, candidate, nowMs, minMs = CAPTION_HOLD_MS) {

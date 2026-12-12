@@ -1,6 +1,6 @@
 import { DEFAULTS, elifStep, elifExpTerm, elifPhaseLine, elifFixedPoints, elifNarration, dropletCount } from '../js/models/neurons.js';
 import { computeTicks } from '../js/core.js';
-import { eventVisible } from '../js/anim.js';
+import { eventVisible, elifPlaybackRate, SLOW_MOTION_FACTOR } from '../js/anim.js';
 
 export const meta = {
   id: 'neuron-elif',
@@ -31,7 +31,9 @@ export function mount(root, ui) {
   dtNote.style.fontSize = '0.85rem';
   dtNote.textContent = `dt = ${DT} ms (fixed integration step; the other parameters update live)`;
   sec.appendChild(dtNote);
-  const cI = ui.slider(sec, { key: 'I', label: 'I (constant)', unit: 'pA', min: 0, max: 120, step: 1, value: 65.0 });
+  // 40 pA gives ~16 Hz, about 1.6 spikes per real second at 1x; playback also
+  // slows by 5x while v is inside the take-off band.
+  const cI = ui.slider(sec, { key: 'I', label: 'I (constant)', unit: 'pA', min: 0, max: 120, step: 1, value: 40.0 });
 
   function params() {
     return {
@@ -157,6 +159,8 @@ export function mount(root, ui) {
     // splashing is true only within 0.5 ms of a real spike (not on the first
     // frame, where v_rest can equal v_reset and the old test would misfire).
     const splashing = eventVisible(lastSpikeReal, nowMs());
+    // playback-only slow motion; the simulation step dt is unchanged
+    const slowMo = elifPlaybackRate(vNow, p, MODEL_PER_SECOND) < MODEL_PER_SECOND;
 
     // ---- left: phase line ----
     const split = W * 0.56;
@@ -325,6 +329,12 @@ export function mount(root, ui) {
     ctx.fillStyle = pal.pump;
     for (const d of drops) if (d.kind === 'pump') { ctx.globalAlpha = Math.max(0, 1 - d.life / d.maxLife); ctx.beginPath(); ctx.arc(d.x, d.y, 2.2, 0, Math.PI * 2); ctx.fill(); }
     ctx.globalAlpha = 1;
+
+    if (slowMo) {
+      ctx.fillStyle = pal.muted; ctx.font = '11px system-ui, sans-serif';
+      ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+      ctx.fillText(`slow motion ×${SLOW_MOTION_FACTOR}`, W - 8, 8);
+    }
   }
 
   // --- frame ---
@@ -381,8 +391,9 @@ net.simulate_iterations(1000)`;
   // Compute the phase line before ui.live: the runner may call onFrame at mount.
   computePhase();
   ui.live(figures, {
-    dt: DT, unit: 'ms', modelPerSecond: MODEL_PER_SECOND, windowSize: WINDOW,
-    step, reset, onFrame: frame,
+    dt: DT, unit: 'ms',
+    modelPerSecond: () => elifPlaybackRate(state.v, params(), MODEL_PER_SECOND),
+    windowSize: WINDOW, step, reset, onFrame: frame,
   });
   frame();
   hero.onResize(frame);

@@ -1051,7 +1051,10 @@ export function live(parent, { dt, unit = 'ms', modelPerSecond, windowSize, step
     const dtMs = lastTs ? ts - lastTs : 0;
     lastTs = ts;
     if (dtMs > 0) {
-      const r = liveSteps(acc, dtMs, speed * modelPerSecond, dt);
+      // modelPerSecond may be a function, so a plate can slow playback around
+      // a fast event; the step size dt (and so the simulation) is unchanged.
+      const rate = typeof modelPerSecond === 'function' ? modelPerSecond() : modelPerSecond;
+      const r = liveSteps(acc, dtMs, speed * rate, dt);
       acc = r.acc;
       slowed = r.steps > LIVE_MAX_STEPS;
       const n = Math.min(r.steps, LIVE_MAX_STEPS);

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Plate — CoNeX atlas</title>
+  <title>Plate — CoNeX Live Studio</title>
   <link rel="stylesheet" href="../assets/css/site.css">
 </head>
 <body>
@@ -11,7 +11,7 @@
     <div class="topbar">
       <span class="brand"><a href="../index.html">CoNeX</a></span>
       <nav>
-        <a href="index.html">Atlas</a>
+        <a href="index.html">Live Studio</a>
         <a href="../index.html">Home</a>
       </nav>
       <span class="spacer"></span>
@@ -54,7 +54,7 @@
       const box = document.createElement('div');
       box.className = 'error-box';
       box.innerHTML = `<h2>Could not load this plate</h2><p>${msg}</p>` +
-        `<p><a href="index.html">Back to the atlas</a></p>`;
+        `<p><a href="index.html">Back to the Live Studio</a></p>`;
       root.appendChild(box);
     }
 
@@ -65,7 +65,7 @@
       box.className = 'error-box';
       box.innerHTML = `<h2>This plate is not published yet</h2>` +
         `<p>${title ? `The plate <code>${title}</code> is in the pipeline; it will appear in a later release.` : ''}</p>` +
-        `<p><a href="index.html">Back to the atlas</a></p>`;
+        `<p><a href="index.html">Back to the Live Studio</a></p>`;
       root.appendChild(box);
     }
 

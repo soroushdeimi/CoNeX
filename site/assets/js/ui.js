@@ -19,7 +19,7 @@
 //   synapse weight (neutral harness)       ink
 // On one plate a colour carries only one of these meanings; a neutral ink line
 // is a value, a muted line is a reference.
-import { encodeHash, decodeHash, rng, computeTicks, dataRange, fmtTick, formatValue, listenerList, clampTime, playerAdvance, playerInteger, playerShownTime, playerSpeedFromPos, playerPosFromSpeed, liveSteps, LIVE_MAX_STEPS, ease, readoutText, colorBarLabels } from './core.js';
+import { encodeHash, decodeHash, rng, computeTicks, dataRange, fmtTick, formatValue, listenerList, clampTime, playerAdvance, playerInteger, playerShownTime, playerSpeedFromPos, playerPosFromSpeed, liveSteps, LIVE_MAX_STEPS, playbackRate, ease, readoutText, colorBarLabels } from './core.js';
 import { heldCaption } from './anim.js';
 
 const THEME_KEY = 'conex-theme';
@@ -1018,6 +1018,7 @@ export function live(parent, { dt, unit = 'ms', modelPerSecond, windowSize, step
   let raf = 0;
   let lastTs = 0;
   let slowed = false;
+  let fastForward = false;
 
   const wrap = document.createElement('div');
   wrap.className = 'ui-live';
@@ -1072,9 +1073,9 @@ export function live(parent, { dt, unit = 'ms', modelPerSecond, windowSize, step
     lastTs = ts;
     if (dtMs > 0) {
       // modelPerSecond may be a function, so a plate can slow playback around
-      // a fast event; the step size dt (and so the simulation) is unchanged.
-      const rate = typeof modelPerSecond === 'function' ? modelPerSecond() : modelPerSecond;
-      const r = liveSteps(acc, dtMs, speed * rate, dt);
+      // a fast event; fast-forward only changes the rate (the step size dt is
+      // unchanged, so the simulation is identical).
+      const r = liveSteps(acc, dtMs, speed * playbackRate(modelPerSecond, fastForward), dt);
       acc = r.acc;
       slowed = r.steps > LIVE_MAX_STEPS;
       const n = Math.min(r.steps, LIVE_MAX_STEPS);
@@ -1129,7 +1130,11 @@ export function live(parent, { dt, unit = 'ms', modelPerSecond, windowSize, step
     matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!reduced) play();
 
-  return { play, pause, playing: () => playing, reset: resetAll, t: () => t };
+  return {
+    play, pause, playing: () => playing, reset: resetAll, t: () => t,
+    setFastForward(on) { fastForward = !!on; },
+    fastForwarding() { return fastForward; },
+  };
 }
 
 // AMENDMENT 5: the large hero canvas at the top of the figures column.

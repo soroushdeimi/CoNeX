@@ -32,6 +32,7 @@ export function mount(root, ui) {
   const hero = ui.hero(figures, { height: 300 });
   const ratePlot = ui.plot(figures, { height: 200, xLabel: 'time', xUnit: 'ms', yLabel: 'post rate', yUnit: 'Hz' });
   const weightPlot = ui.plot(figures, { height: 200, xLabel: 'time', xUnit: 'ms', yLabel: 'inhibitory weight', yUnit: 'a.u.' });
+  const spikeRaster = ui.raster(figures, { height: 120, xLabel: 'time', xUnit: 'ms' });
 
   const p = { ...DEFAULTS };
   let rng = M.mulberry32(state.seed);
@@ -169,6 +170,9 @@ export function mount(root, ui) {
     let wMin = 0, wMax = 1;
     for (const r of ring) { wMin = Math.min(wMin, r.w); wMax = Math.max(wMax, r.w); }
     weightPlot.draw([{ x: xs, y: ring.map((r) => r.w), label: 'weight', color: 'c4' }], { xRange: [t - state.window, t], yRange: [wMin, wMax] });
+    // one strip: the post neuron's own spikes in the shown window
+    const lo = t - state.window;
+    spikeRaster.draw(spikeTimes.filter((s) => s >= lo).map((s) => [s, 0]), 1, t, { xRange: [lo, t] });
   }
 
   function onFrame() {
@@ -197,15 +201,26 @@ export function mount(root, ui) {
   ui.number(sec, { key: 'seed', label: 'seed', unit: '', value: state.seed, onInput: (v) => { state.seed = v; liveHandle && liveHandle.reset(); } });
 
   let liveHandle = null;
+  // Playback only: the equilibrium takes many seconds of real time, so ×10
+  // shows it without changing any simulation step.
+  const ffBtn = ui.button(sec, {
+    label: 'fast-forward ×10',
+    onClick: () => {
+      if (!liveHandle) return;
+      const on = !liveHandle.fastForwarding();
+      liveHandle.setFastForward(on);
+      ffBtn.textContent = on ? 'normal speed ×1' : 'fast-forward ×10';
+    },
+  });
   liveHandle = ui.live(controls, {
-    dt: DT, unit: 'ms', modelPerSecond: 2000, windowSize: state.window,
+    dt: DT, unit: 'ms', modelPerSecond: 200, windowSize: state.window,
     step, reset, onFrame,
   });
 
   hero.onResize(onFrame);
   ui.onTheme(onFrame);
 
-  ui.note(notes, `Symmetric inhibitory STDP (iSTDP) tunes the strength of inhibition so that a postsynaptic neuron settles at a target firing rate <var>rho</var>. Here the post neuron is a real CoNeX LIF driven by Poisson excitatory input and an inhibitory current through the iSTDP weight. When the post neuron fires above target the weight grows to suppress it; below target the weight shrinks. This is a homeostatic mechanism that stabilizes network activity around a set point. The hero shows the two inputs converging on the post neuron (the inhibitory synapse thickness is the weight) and a needle rate meter moving toward the target rho. The defaults start above target, so the first thing you see is the inhibition growing until the rate falls to rho.`);
+  ui.note(notes, `Symmetric inhibitory STDP (iSTDP) tunes the strength of inhibition so that a postsynaptic neuron settles at a target firing rate <var>rho</var>. Here the post neuron is a real CoNeX LIF driven by Poisson excitatory input and an inhibitory current through the iSTDP weight. When the post neuron fires above target the weight grows to suppress it; below target the weight shrinks. This is a homeostatic mechanism that stabilizes network activity around a set point. The hero shows the two inputs converging on the post neuron (the inhibitory synapse thickness is the weight) and a needle rate meter moving toward the target rho. This is a rate-level plate: the strip under the plots is the post neuron's own spike train, and the default playback (200 ms of model time per real second) is slow enough to see single post spikes; use fast-forward ×10 to watch the equilibrium. The defaults start above target, so the first thing you see is the inhibition growing until the rate falls to rho.`);
   ui.equation(notes, `<var>dw</var> = lr · [ <var>pre_spike</var>·(<var>alpha</var> − <var>post_trace</var>)·sign + <var>pre_trace</var>·<var>post_spike</var> ], &nbsp; <var>alpha</var> = 2·<var>rho</var>·tau_s / 1000, &nbsp; sign = −1 (inhibitory)`);
   ui.note(notes, `Input model: each excitatory spike adds a current of I_exc (pA) and each inhibitory (pre) spike adds w·I_inh (pA); both decay with time constant tau_syn (ms). The LIF is in mV/ms/pA (neurons.js, Gerstner et al. Table 6.1: R=0.5 GOhm, v_rest=−70 mV, threshold=0 mV). The drive is chosen so the free-running rate (w=0) is well above rho and rho is reachable with w in [0,1]; the values are not from a specific dataset. CoNeX's SimpleiSTDP has no weight bound, so this plate clamps w at 0 (a negative "inhibitory" weight would act as excitation). The learning rate here (0.05) is 5000x the CoNeX default (1e-5) so the weight moves on a timescale a student can watch; the rule's form is unchanged. The rate is measured over the last ${state.window} ms. Because that rate is a delayed, noisy estimate, the weight does not settle to a single value but oscillates around its equilibrium — a property of any rate-based homeostatic controller, not a defect. ML analogy: a gain controller that adjusts a feedback weight to hold an output at a reference. The analogy breaks because the "error" is a spike trace versus a target, not a scalar loss, and the update is driven by spike timing.`);
   ui.code(notes, () => `from conex import SimpleiSTDP, PreTrace, PostTrace, LIF

@@ -367,6 +367,17 @@ export function mount(root, ui) {
   ui.slider(sec, { key: 'w0', label: 'w0 (initial weight)', unit: 'a.u.', min: 0, max: 1, step: 0.05, value: state.w0, onInput: (v) => { state.w0 = v; liveHandle && liveHandle.reset(); } });
 
   let liveHandle = null;
+  // Playback only: the weight needs many pairings to move, so ×10 shows the
+  // trend without changing the simulation steps.
+  const ffBtn = ui.button(sec, {
+    label: 'fast-forward ×10',
+    onClick: () => {
+      if (!liveHandle) return;
+      const on = !liveHandle.fastForwarding();
+      liveHandle.setFastForward(on);
+      ffBtn.textContent = on ? 'normal speed ×1' : 'fast-forward ×10';
+    },
+  });
   liveHandle = ui.live(controls, {
     dt: DT, unit: 'ms', modelPerSecond: 200, windowSize: state.period,
     step, reset, onFrame,

@@ -266,7 +266,7 @@ export function mount(root, ui) {
     const xs = ring.map((s) => s.t);
     const ys = ring.map((s) => s.v);
     const ws = ring.map((s) => s.omega);
-    figV.draw([{ x: xs, y: ys, label: 'v', color: 'ink', style: 'line' }],
+    figV.draw([{ x: xs, y: ys, label: '', color: 'ink', style: 'line' }],
       { xRange: [t - WINDOW, t], hlines: [{ y: p.threshold, label: 'threshold' }] });
     figW.draw([{ x: xs, y: ws, label: 'w', color: 'c6', style: 'line' }], { xRange: [t - WINDOW, t] });
     hero.narration(aelifNarration({ v: state.v, omega: state.omega, p, I, splashing: eventVisible(lastSpikeReal, nowMs()) }));

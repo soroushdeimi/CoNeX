@@ -97,7 +97,12 @@ export function mount(root, ui) {
     el.appendChild(cap);
     return cap;
   };
-  addCaption(rasterFig, 'row = pixel (r*16 + c)');
+  // Raster rows are pixels ordered brightest first, so a latency code reads as
+  // a diagonal (bright pixels spike sooner) and a rate code is densest on top.
+  const order = Array.from({ length: N }, (_, i) => i).sort((a, b) => img[b] - img[a] || a - b);
+  const rowOf = new Array(N);
+  order.forEach((p, k) => { rowOf[p] = k; });
+  addCaption(rasterFig, 'rows: pixels, brightest at the top');
   addCaption(inCanvas.canvas.parentElement, '1. Input intensity (0-1)');
   const reconCap = addCaption(countCanvas.canvas.parentElement, '2. Current window (fresh draw)');
 
@@ -239,7 +244,7 @@ export function mount(root, ui) {
     const local = t % T;
     const sp = windowSpikes(k);
     const ticks = [];
-    for (let s = 0; s < local; s++) for (let i = 0; i < N; i++) if (sp[s * N + i]) ticks.push([s, i]);
+    for (let s = 0; s < local; s++) for (let i = 0; i < N; i++) if (sp[s * N + i]) ticks.push([s, rowOf[i]]);
     raster.draw(ticks, N, T, { xRange: [0, T] });
     hero.narration(A.encNarration(state.encoder));
   }

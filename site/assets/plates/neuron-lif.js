@@ -296,10 +296,15 @@ export function mount(root, ui) {
     // off-axis). A little headroom above the top line keeps its label on-canvas.
     const vLo = Math.min(p.v_reset, p.v_rest);
     const vHi = Math.max(p.threshold, vss) + 2;
+    // label v_ss only when it is clear of the threshold; near the rheobase the
+    // two lines sit on top of each other and one label would hide the other
+    const vssLines = Math.abs(vss - p.threshold) > 1.5
+      ? [{ y: vss, label: 'v_ss (steady state)' }]
+      : [];
     fig.draw([{ x: xs, y: ys, label: 'v', color: 'ink', style: 'line' }],
       { xRange: [t - WINDOW, t], yRange: [vLo, vHi], hlines: [
         { y: p.threshold, label: 'threshold' },
-        { y: vss, label: 'v_ss (steady state)' },
+        ...vssLines,
       ] });
     const iTop = Math.max(I, ir) * 1.1 || 1;
     // No legend: the line is the flat input current and the y-axis is already

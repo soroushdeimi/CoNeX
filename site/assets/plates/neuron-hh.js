@@ -227,8 +227,9 @@ export function mount(root, ui) {
     const lab = heroLabels(last, params());
     ctx.fillStyle = pal.ink; ctx.font = mono; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(`v = ${last.v.toFixed(1)} mV`, 8, 8);
-    ctx.fillText(`I_Na = ${lab.i_Na.toFixed(2)} uA/cm2`, 8, 22);
-    ctx.fillText(`I_K = ${lab.i_K.toFixed(2)} uA/cm2`, 8, 36);
+    // 3 significant digits: the current changes every frame, so 5 digits are noise
+    ctx.fillText(`I_Na = ${lab.i_Na.toPrecision(3)} uA/cm2`, 8, 22);
+    ctx.fillText(`I_K = ${lab.i_K.toPrecision(3)} uA/cm2`, 8, 36);
     ctx.textAlign = 'right';
     ctx.fillText('outside (extracellular)', W - 8, 8);
     ctx.fillText('inside (cytoplasm)', W - 8, H - 18);

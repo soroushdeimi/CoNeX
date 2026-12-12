@@ -538,8 +538,10 @@ export function plot(parent, { height = 260, xLabel = 'x', yLabel = 'y', xUnit =
       ctx.setLineDash([]);
       ctx.fillStyle = pal.muted;
       ctx.textAlign = 'left';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(hl.label, ax.x0 + 4, py - 2);
+      // a reference line near the top keeps its label below the line (on canvas)
+      const above = py - ax.y1 > 14;
+      ctx.textBaseline = above ? 'bottom' : 'top';
+      ctx.fillText(hl.label, ax.x0 + 4, above ? py - 2 : py + 2);
     }
     for (const vl of opts.vlines || []) {
       const px = ax.sx(vl.x);

@@ -3,7 +3,7 @@
 // The site publishes only the catalogs named in atlas/catalog/index.json
 // ("catalogs"), minus plates with "hidden": true; "later" catalogs are not
 // loaded. This test pins the published set to the eleven approved plates, in
-// the order the atlas shows them, and checks that nothing a visitor can reach
+// the order the Live Studio shows them, and checks that nothing a visitor can reach
 // links to a hidden plate.
 
 import test from 'node:test';
@@ -17,10 +17,10 @@ const CATALOG_DIR = join(here, '..', 'atlas', 'catalog');
 const SITE_DIR = join(here, '..');
 const PLATES_DIR = join(SITE_DIR, 'assets', 'plates');
 
-// The approved first release, in atlas order (catalog order, then plate order).
+// The approved first release, in Live Studio order (catalog order, then plate order).
 const EXPECTED_VISIBLE = [
   'neuron-lif', 'neuron-elif', 'neuron-aelif', 'neuron-hh', 'neuron-fi', 'neuron-homeostasis',
-  'enc-poisson', 'syn-stdp', 'syn-istdp', 'syn-rstdp', 'syn-connections',
+  'enc-poisson', 'syn-stdp', 'syn-istdp', 'syn-rstdp',
 ];
 
 // Load the catalogs exactly the way site/assets/js/catalog.js does: the
@@ -53,7 +53,7 @@ function publishedIds() {
   return publishedCatalogs().flatMap((c) => c.plates.map((p) => p.id));
 }
 
-test('the published set is exactly the eleven approved plates, in atlas order', () => {
+test('the published set is exactly the ten approved plates, in Live Studio order', () => {
   assert.deepEqual(publishedIds(), EXPECTED_VISIBLE);
 });
 
@@ -73,9 +73,9 @@ test('the start-here list is a subset of the published plates, in that order', (
   for (const id of index.start_here) {
     assert.ok(pub.includes(id), `start_here id ${id} is not published`);
   }
-  // the list must appear in the same relative order as the atlas
+  // the list must appear in the same relative order as the Live Studio
   const pos = index.start_here.map((id) => pub.indexOf(id));
-  assert.deepEqual(pos, [...pos].sort((a, b) => a - b), 'start_here order differs from atlas order');
+  assert.deepEqual(pos, [...pos].sort((a, b) => a - b), 'start_here order differs from Live Studio order');
 });
 
 // Every plate id that exists as a file but is not published is "hidden"
@@ -100,7 +100,7 @@ test('every catalog plate (published or hidden) keeps its plate file', () => {
 });
 
 // No page a visitor can reach may link to a hidden plate id. The dynamic
-// link builders (atlas grid, search, jump row, rules table, pager, start-here)
+// link builders (Live Studio grid, search, jump row, rules table, pager, start-here)
 // build links only from the published catalogs, so the static sources are the
 // thing to scan: any hardcoded plate link in the HTML must be published.
 const HIDDEN_IDS = [...allCatalogIds()].filter((id) => !publishedIds().includes(id));

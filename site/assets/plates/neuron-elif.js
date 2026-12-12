@@ -359,7 +359,7 @@ export function mount(root, ui) {
 
     const xs = ring.map((s) => s.t);
     const ys = ring.map((s) => s.v);
-    figV.draw([{ x: xs, y: ys, label: 'v', color: 'ink', style: 'line' }],
+    figV.draw([{ x: xs, y: ys, label: '', color: 'ink', style: 'line' }],
       { xRange: [t - WINDOW, t], hlines: [{ y: p.threshold, label: 'threshold' }] });
     hero.narration(elifNarration({ v: state.v, p, I, splashing: eventVisible(lastSpikeReal, nowMs()) }));
   }

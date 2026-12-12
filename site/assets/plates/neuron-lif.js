@@ -304,7 +304,9 @@ export function mount(root, ui) {
     const vssLines = Math.abs(vss - p.threshold) > 1.5
       ? [{ y: vss, label: 'v_ss (steady state)' }]
       : [];
-    fig.draw([{ x: xs, y: ys, label: 'v', color: 'ink', style: 'line' }],
+    // no legend: the y-axis already says v, and a top-left legend would sit on
+    // the v_ss label when the steady state is near the top of the range
+    fig.draw([{ x: xs, y: ys, label: '', color: 'ink', style: 'line' }],
       { xRange: [t - WINDOW, t], yRange: [vLo, vHi], hlines: [
         { y: p.threshold, label: 'threshold' },
         ...vssLines,

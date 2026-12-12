@@ -54,7 +54,9 @@ PERIOD = 40                    # ms between pattern onsets
 
 PARAMS = {
     "C": C, "K": K, "step_ms": STEP, "dt": 1.0, "steps": STEPS,
-    "w0": 0.5, "a_plus": 0.005, "a_minus": 0.00525,
+    # the plate's learning rates; current_coef is raised only so this small
+    # 8-channel network crosses threshold (the plate uses 4 with 20 channels)
+    "w0": 0.5, "a_plus": 0.1, "a_minus": 0.2,
     "tau_s": 10.0, "current_coef": 20.0,
     "w_min": 0.0, "w_max": 1.0,
     "R": 1.0, "tau": 10.0, "threshold": -50.0, "v_reset": -65.0,

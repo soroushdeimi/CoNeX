@@ -16,7 +16,7 @@ import { mulberry32 } from './plasticity.js';
 export const DELAY_DEFAULTS = {
   C: 20, K: 11, step: 2,      // 20 channels x 11 taps, delays 0..20 ms in 2 ms steps
   dt: 1,
-  w0: 0.5, a_plus: 0.005, a_minus: 0.00525,
+  w0: 0.5, a_plus: 0.1, a_minus: 0.2,
   tau_s: 10, w_min: 0, w_max: 1, current_coef: 4,
   R: 1, tau: 10, threshold: -50, v_reset: -65, v_rest: -65, initV: -65,
 };
@@ -155,4 +155,41 @@ export function arrivalStats(arrivals, tol = 2) {
   const std = Math.sqrt(arrivals.reduce((s, a) => s + (a - mean) ** 2, 0) / arrivals.length);
   const within = arrivals.filter((a) => Math.abs(a - mode) <= tol).length;
   return { mode, std, within, n: arrivals.length, withinFrac: within / arrivals.length };
+}
+
+function median(xs) {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+// Delay selection from the weights. A channel counts as selected only when its
+// strongest tap wins by more than `minMargin` on the ABSOLUTE weight scale
+// (near-equal weights would otherwise give a meaningless "best" tap). The
+// coincidence count is the selected channels whose arrival is within `tol` ms
+// of the common (modal) arrival. Also returns the mean selected/other weight.
+export function selectedTapStats(weights, tC, C, K, step, { minMargin = 0.1, tol = 2 } = {}) {
+  const taps = bestTapPerChannel(weights, C, K);
+  const bestWeights = new Array(C);
+  const margins = new Array(C);
+  let bestSum = 0;
+  for (let c = 0; c < C; c++) {
+    const row = weights.slice(c * K, c * K + K);
+    const best = row[taps[c]];
+    bestWeights[c] = best;
+    bestSum += best;
+    margins[c] = best - median(row);
+  }
+  const arrivals = bestArrivals(tC, taps, step);
+  const { mode } = arrivalStats(arrivals, tol);
+  let count = 0;
+  for (let c = 0; c < C; c++) {
+    if (margins[c] > minMargin && Math.abs(arrivals[c] - mode) <= tol) count++;
+  }
+  const otherMean = (weights.reduce((s, w) => s + w, 0) - bestSum) / (C * (K - 1));
+  return {
+    taps, margins, arrivals, mode, count, n: C,
+    selectedMean: bestSum / C,
+    otherMean,
+  };
 }

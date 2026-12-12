@@ -10,9 +10,7 @@
 // checked against scripts/site/golden_delay_stdp.py.
 import {
   createDelayRun,
-  bestTapPerChannel,
-  bestArrivals,
-  arrivalStats,
+  selectedTapStats,
 } from '../js/models/delay-stdp.js';
 
 export const meta = {
@@ -24,7 +22,9 @@ export const meta = {
 
 const PERIOD = 100;        // ms: the pattern every second period
 const SHOW_MS = 200;       // two periods on the raster axes
-const MODEL_PER_SECOND = 500; // 4 s of model time in 8 s real
+const LEARNING_MS = 10000; // the learning curve keeps the last 10 s of model time
+const METRIC_EVERY = 50;   // model ms between learning-curve samples
+const MODEL_PER_SECOND = 400; // 8 s of model time in 20 s real at 1x
 
 export function mount(root, ui) {
   const { controls, figures, notes } = ui.layout(root);
@@ -39,6 +39,13 @@ export function mount(root, ui) {
   let t = 0;
   let preLog = [];   // {t, pre[C]} for the last SHOW_MS
   let postLog = [];  // post-spike model times
+  let metricLog = []; // {t, count, selectedMean, otherMean} for the learning curve
+
+  function sampleMetrics(tt) {
+    const s = selectedTapStats(run.net.weights, run.tC, run.params.C, run.params.K, run.params.step);
+    metricLog.push({ t: tt, count: s.count, selectedMean: s.selectedMean, otherMean: s.otherMean });
+    while (metricLog.length && metricLog[0].t < tt - LEARNING_MS) metricLog.shift();
+  }
 
   function build() {
     run = createDelayRun({
@@ -49,6 +56,8 @@ export function mount(root, ui) {
     t = 0;
     preLog = [];
     postLog = [];
+    metricLog = [];
+    sampleMetrics(0); // the naive state: no channel has a clear winner
   }
 
   function step() {
@@ -58,6 +67,7 @@ export function mount(root, ui) {
     while (preLog.length && preLog[0].t < t - SHOW_MS - 2) preLog.shift();
     if (o.postSpike) postLog.push(t - 1);
     while (postLog.length > 500) postLog.shift();
+    if ((t - 1) % METRIC_EVERY === 0) sampleMetrics(t - 1);
     return o;
   }
 
@@ -128,16 +138,13 @@ export function mount(root, ui) {
       }
     }
 
-    // weights are compared over their own (padded) range: the run only moves
-    // them by a few hundredths, so a 0..1 ramp would look flat
-    let wLo = Infinity, wHi = -Infinity;
-    for (const w of run.net.weights) { if (w < wLo) wLo = w; if (w > wHi) wHi = w; }
-    const wPad = Math.max(0.002, (wHi - wLo) * 0.1);
-    const wSpan = Math.max(1e-6, (wHi + wPad) - (wLo - wPad));
-    const wFrac = (w) => Math.max(0, Math.min(1, (w - (wLo - wPad)) / wSpan));
+    // absolute weight scale: 0 and 1 are the real w_min/w_max of the model
+    const wMin = run.params.w_min, wMax = run.params.w_max;
+    const stats = selectedTapStats(run.net.weights, run.tC, C, K, stepMs);
+    const wFrac = (w) => Math.max(0, Math.min(1, (w - wMin) / (wMax - wMin)));
 
-    // 2. arrivals: every input spike shifted by its tap's delay; a strong tap
-    // draws a dark tick, so after learning one opaque tick per row lines up
+    // 2. arrivals: every input spike shifted by its tap's delay; the tick
+    // opacity is the ABSOLUTE weight, so a strong tap is dark on its own
     panel(ctx, arrBox, 'arrivals at the post neuron (spike + delay)');
     for (const { t: st, pre } of preLog) {
       for (let c = 0; c < C; c++) {
@@ -146,20 +153,19 @@ export function mount(root, ui) {
           const at = st + tap * stepMs;
           if (at < t0 || at > t1) continue;
           const w = run.net.weights[c * K + tap];
-          ctx.globalAlpha = 0.08 + 0.92 * wFrac(w);
+          ctx.globalAlpha = 0.05 + 0.95 * wFrac(w);
           ctx.fillStyle = c1;
           ctx.fillRect(timeX(arrBox, at) - 0.75, rowY(arrBox, c) - 2, 1.5, 4);
         }
       }
     }
-    // the strongest (potentiated) tap of each channel, full contrast: after
-    // learning these are the ticks that form one vertical column
-    const strongest = bestTapPerChannel(run.net.weights, C, K);
+    // the selected tap of each channel (a clear winner only), full contrast:
+    // after learning these are the ticks that form one vertical column
     ctx.fillStyle = ui.color('c5');
     for (const { t: st, pre } of preLog) {
       for (let c = 0; c < C; c++) {
-        if (!pre[c]) continue;
-        const at = st + strongest[c] * stepMs;
+        if (!pre[c] || stats.margins[c] <= 0.1) continue;
+        const at = st + stats.taps[c] * stepMs;
         if (at < t0 || at > t1) continue;
         ctx.fillRect(timeX(arrBox, at) - 1, rowY(arrBox, c) - 3, 2, 6);
       }
@@ -173,12 +179,12 @@ export function mount(root, ui) {
       ctx.beginPath(); ctx.moveTo(x, arrBox.y + 14); ctx.lineTo(x, arrBox.y + arrBox.h - 2); ctx.stroke();
     }
 
-    // 3. weight heat-map: rows = channels in the same order, cols = delay tap
-    const arrivals = bestArrivals(run.tC, strongest, stepMs);
-    const stats = arrivalStats(arrivals, 2);
-    panel(ctx, wBox, 'synaptic weights (cols: delay 0..20 ms)');
+    // 3. weight heat-map on the ABSOLUTE 0..1 scale, with a numbered colour bar
+    panel(ctx, wBox, 'synaptic weights (absolute 0..1; cols: delay)');
     const gx = wBox.x + 6, gy = wBox.y + 18;
-    const gw = wBox.w - 12, gh = wBox.h - 58;
+    const barW = 8, barGap = 6, labelW = 16;
+    const gw = wBox.w - 12 - barW - barGap - labelW;
+    const gh = wBox.h - 58;
     const cw = gw / K, ch = gh / C;
     // neutral ramp: more contrast = stronger weight, in both themes
     const pa = hexToRgb(ui.color('paper')), pb = hexToRgb(ink);
@@ -190,14 +196,31 @@ export function mount(root, ui) {
         ctx.fillRect(gx + tap * cw, gy + r * ch, cw + 0.5, ch + 0.5);
       }
     }
+    // colour bar: the numbers are the real weight range, not the current data
+    const barX = gx + gw + barGap;
+    const grad = typeof ctx.createLinearGradient === 'function' ? ctx.createLinearGradient(0, gy + gh, 0, gy) : null;
+    if (grad && typeof grad.addColorStop === 'function') {
+      grad.addColorStop(0, ui.color('paper'));
+      grad.addColorStop(1, ink);
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = ui.color('muted');
+    }
+    ctx.fillRect(barX, gy, barW, gh);
+    ctx.strokeStyle = muted; ctx.lineWidth = 1; ctx.strokeRect(barX, gy, barW, gh);
     ctx.fillStyle = muted; ctx.font = mono;
-    ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-    ctx.fillText(`w ${wLo.toFixed(2)}..${wHi.toFixed(2)}`, gx, wBox.y + wBox.h - 10);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(wMax), barX + barW + 2, gy + 4);
+    ctx.fillText(String(wMin), barX + barW + 2, gy + gh - 4);
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('w', barX, gy - 2);
 
-    // 4. post spikes by pattern phase, with the pattern window shaded
-    panel(ctx, postBox, 'post spikes by pattern phase');
+    // 4. post spikes by phase (top) and the learning curve (bottom)
+    panel(ctx, postBox, 'post spikes by phase; learning curve');
     const phaseW = Math.max(run.tC) + (K - 1) * stepMs; // arrivals from the pattern
-    const bx = postBox.x + 6, by = postBox.y + 18, bw = postBox.w - 12, bh = postBox.h - 30;
+    const bx = postBox.x + 6, bw = postBox.w - 12;
+    const by = postBox.y + 16;
+    const bh = Math.max(18, (postBox.h - 30) * 0.52);
     ctx.fillStyle = c1; ctx.globalAlpha = 0.12;
     ctx.fillRect(bx, by, (Math.min(phaseW, PERIOD) / PERIOD) * bw, bh);
     ctx.globalAlpha = 1;
@@ -210,16 +233,50 @@ export function mount(root, ui) {
       const x = bx + (ph / PERIOD) * bw;
       ctx.fillRect(x - 1, by + 4, 2, bh - 6);
     }
-    // phase ticks
     ctx.fillStyle = muted; ctx.font = mono; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     for (let ph = 0; ph <= PERIOD; ph += 25) {
       const x = bx + (ph / PERIOD) * bw;
-      ctx.fillText(String(ph), x, by + bh + 3);
+      ctx.fillText(String(ph), x, by + bh + 2);
     }
 
-    // read-out: how many channels agree, and the model time
-    const line = `coincidence: ${stats.within}/${stats.n} channels within ±2 ms of ${stats.mode} ms`;
-    ctx.fillStyle = stats.within >= Math.ceil(0.9 * stats.n) ? ui.color('c5') : ink;
+    // learning curve: coincidence count / 20 and selected vs other mean weight
+    const curveTop = by + bh + 20;
+    const curveBot = postBox.y + postBox.h - 8;
+    const curveH = Math.max(8, curveBot - curveTop);
+    const tEnd = Math.max(LEARNING_MS, t);
+    const tStart = tEnd - LEARNING_MS;
+    const curveX = (tt) => bx + ((tt - tStart) / LEARNING_MS) * bw;
+    const curveY = (f) => curveBot - Math.max(0, Math.min(1, f)) * curveH;
+    ctx.strokeStyle = ui.color('rule'); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(bx, curveY(0)); ctx.lineTo(bx + bw, curveY(0)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx, curveY(1)); ctx.lineTo(bx + bw, curveY(1)); ctx.stroke();
+    const lineOf = (key, color, dash = []) => {
+      ctx.save(); ctx.setLineDash(dash);
+      ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      let started = false;
+      for (const m of metricLog) {
+        if (m.t < tStart) continue;
+        const y = curveY(key === 'count' ? m.count / 20 : m[key]);
+        const x = curveX(m.t);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      }
+      ctx.stroke(); ctx.restore();
+    };
+    lineOf('otherMean', muted, [3, 3]);
+    lineOf('selectedMean', ink);
+    lineOf('count', ui.color('c5'));
+    ctx.fillStyle = muted; ctx.font = mono; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText('20', bx + 2, curveY(1) + 4);
+    ctx.fillText('0', bx + 2, curveY(0) - 4);
+    if (postBox.w > 260) {
+      ctx.textAlign = 'right';
+      ctx.fillText('coincidence / selected w / other w', bx + bw, curveY(1) + 4);
+    }
+
+    // read-out: a channel counts only when its best tap clearly wins
+    const line = `coincidence: ${stats.count}/${stats.n} (margin > 0.1, ±2 ms)`;
+    ctx.fillStyle = stats.count >= 18 ? ui.color('c5') : ink;
     ctx.font = sans; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(line, ui.fitText(ctx, line, wBox.x + 6, W, 'left'), wBox.y + wBox.h - 34);
   }
@@ -233,14 +290,13 @@ export function mount(root, ui) {
 
   function frame() {
     drawHero();
-    const best = bestTapPerChannel(run.net.weights, run.params.C, run.params.K);
-    const stats = arrivalStats(bestArrivals(run.tC, best, run.params.step), 2);
+    const stats = selectedTapStats(run.net.weights, run.tC, run.params.C, run.params.K, run.params.step);
     if (postLog.length < 3) {
       hero.narration('learning needs post spikes: the pattern arrivals must first cross threshold');
-    } else if (stats.within >= Math.ceil(0.9 * stats.n)) {
+    } else if (stats.count >= 18) {
       hero.narration('delays aligned: for every channel STDP picked the delay at which its spike arrives just before the neuron fires');
     } else {
-      hero.narration('learning: each channel keeps the delay whose arrival best predicts the post spike');
+      hero.narration(`learning: ${stats.count}/20 channels have a clearly winning tap; the weights are still moving`);
     }
   }
 
@@ -279,15 +335,21 @@ export function mount(root, ui) {
   ui.note(notes, `Each input channel reaches the post neuron through K synapses with different
   <b>axonal delays</b> (0..20 ms here). CoNeX stores one delay per source neuron:
   <code>DelayInitializer</code> writes <code>synapse.src_delay</code> (conex/behaviors/synapses/specs.py:45-105);
-  <code>NeuronAxon(max_delay=D+1)</code> keeps a ring buffer of spikes (conex/behaviors/neurons/axon.py:16,41,46);
+  <code>NeuronAxon(max_delay=D+1)</code> keeps a ring buffer of spikes (conex/behaviors/neurons/axon.py:41,46,67);
   <code>PreSpikeCatcher</code> reads the buffered spike at its delay (specs.py:296-308). Both the dendritic
   current (<code>SimpleDendriticInput</code>, dendrites.py:111-133) and <code>SimpleSTDP</code>
   (learning.py:98-110) then see the <i>arrival</i> time, not the emission time. In the browser model each
   channel has K copies (one per delay) carrying the same spike train, exactly as the CoNeX snippet does.
+  The behaviors run in the order they are added to this network (as in the snippet), not in the library's
+  priority numbers; because the dendritic input runs after the LIF, the current that reaches the LIF comes
+  from the caught spikes two steps earlier. The browser model reproduces that order.
   The pattern (one spike per channel at its own time, every second 100 ms period) is embedded in 5 Hz Poisson
-  noise. STDP potentiates the taps whose arrival precedes a post spike and depresses the rest, so after a few
-  seconds the strongest tap of each channel lines up its arrival just before the neuron fires: the delays
-  turned a time pattern into a coincidence. This is delay selection (Gerstner et al. 1996; Izhikevich 2006,
+  noise. STDP potentiates the taps whose arrival precedes a post spike and depresses the rest, so over
+  ~20 s of real time at 1x (8 s of model time) the selected tap of each channel lines up its arrival just
+  before the neuron fires: the delays turned a time pattern into a coincidence. The plate uses
+  a_plus = 0.1 and a_minus = 0.2 (A-/A+ = 2, larger than the classical 1.05) so one run separates the
+  selected from the other taps; in a real-library run of this network the selected taps reach 0.80 and the
+  others 0.31 after 8000 steps. This is delay selection (Gerstner et al. 1996; Izhikevich 2006,
   "Polychronization").`);
   ui.note(notes, `<b>Bootstrap:</b> STDP needs a post spike to learn from. At w0 = 0.25 the summed pattern
   arrivals do not reach threshold, the post neuron stays silent, and the weights never move (the model keeps
@@ -320,7 +382,7 @@ syn = SynapseGroup(net=net, src=pre, dst=post, tag="Proximal", behavior=[
     SynapseInit(), WeightInitializer(mode=${state.w0}, density=1.0),
     DelayInitializer(delays=delays), SimpleDendriticInput(current_coef=4),
     PreSpikeCatcher(), PostSpikeCatcher(), PreTrace(tau_s=10.0), PostTrace(tau_s=10.0),
-    SimpleSTDP(a_plus=0.005, a_minus=0.00525, w_min=0.0, w_max=1.0,
+    SimpleSTDP(a_plus=0.1, a_minus=0.2, w_min=0.0, w_max=1.0,
                positive_bound="soft_bound", negative_bound="soft_bound")])
 net.initialize(info=False)
 syn = net.SynapseGroups[0]

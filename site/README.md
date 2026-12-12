@@ -11,7 +11,7 @@ cd site && python3 -m http.server 8000
 ```
 
 Then open <http://localhost:8000/>. The landing page is `index.html`; the
-atlas is `atlas/index.html`; a single plate is `atlas/plate.html?id=<id>`.
+Live Studio is `atlas/index.html`; a single plate is `atlas/plate.html?id=<id>`.
 
 ## Check screenshot
 
@@ -27,7 +27,7 @@ To take a check screenshot of the example plate at phone width:
 
 With the local server running, this drives headless Chrome over the DevTools
 protocol (no npm packages) and lists every element whose right edge exceeds
-the viewport on the landing, atlas and example-plate pages. It exits non-zero
+the viewport on the landing, Live Studio and example-plate pages. It exits non-zero
 if any page overflows:
 
 ```bash
@@ -39,7 +39,7 @@ Set `CHROME_BIN` to point at a different Chrome if needed.
 
 ## Publishing plates
 
-The atlas publishes only the catalogs named in `atlas/catalog/index.json`
+The Live Studio publishes only the catalogs named in `atlas/catalog/index.json`
 under `"catalogs"`; the `"later"` list holds area catalogs that are kept in
 the repo but not loaded. A single plate can be hidden inside a published
 catalog with `"hidden": true` in its catalog entry (see `neuron-kwta` in

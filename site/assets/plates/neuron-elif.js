@@ -12,7 +12,9 @@ export const meta = {
 const P = { ...DEFAULTS };
 const DT = 0.1;      // ms, fixed integration step
 const WINDOW = 100;  // ms of model time kept on screen
-const MODEL_PER_SECOND = 100;
+// 30 ms of model time per real second: ~2 spikes per second at I = 65 pA, and
+// playback slows x5 more inside the take-off band (see elifPlaybackRate).
+const MODEL_PER_SECOND = 30;
 
 export function mount(root, ui) {
   const { controls, figures, notes } = ui.layout(root);
@@ -31,9 +33,7 @@ export function mount(root, ui) {
   dtNote.style.fontSize = '0.85rem';
   dtNote.textContent = `dt = ${DT} ms (fixed integration step; the other parameters update live)`;
   sec.appendChild(dtNote);
-  // 40 pA gives ~16 Hz, about 1.6 spikes per real second at 1x; playback also
-  // slows by 5x while v is inside the take-off band.
-  const cI = ui.slider(sec, { key: 'I', label: 'I (constant)', unit: 'pA', min: 0, max: 120, step: 1, value: 40.0 });
+  const cI = ui.slider(sec, { key: 'I', label: 'I (constant)', unit: 'pA', min: 0, max: 120, step: 1, value: 65.0 });
 
   function params() {
     return {
@@ -257,8 +257,9 @@ export function mount(root, ui) {
     const yOf = (val) => yBot - ((val - p.v_rest) / (p.threshold - p.v_rest)) * (yBot - yRim);
     const level = Math.max(0, Math.min(1, (vNow - p.v_rest) / (p.threshold - p.v_rest)));
     const yWater = yBot - level * (yBot - yRim);
-    ctx.fillStyle = splashing ? pal.coral : pal.water;
-    ctx.globalAlpha = 0.82;
+    // a light tint of the voltage colour; the spike is the coral rim flash
+    ctx.fillStyle = pal.water;
+    ctx.globalAlpha = 0.18;
     ctx.fillRect(bx0 + 2, yWater, bw - 4, yBot - yWater);
     ctx.globalAlpha = 1;
     ctx.strokeStyle = pal.ink; ctx.lineWidth = 1.5;
@@ -311,9 +312,8 @@ export function mount(root, ui) {
     ctx.stroke();
     ctx.fillStyle = pal.pump; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillText(`pump ${pump.toFixed(2)} mV/ms`, cx, yBot + 28);
-    // v readout: inside the water (paper on the ink fill), clamped so it stays
-    // in the bucket even when the level is low.
-    ctx.fillStyle = ui.color('paper'); ctx.font = mono;
+    // v readout: inside the water (ink on the light tint)
+    ctx.fillStyle = pal.ink; ctx.font = mono;
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(`v = ${vNow.toFixed(1)} mV`, bx0 + 6, Math.min(yWater + 4, yBot - 14));
     // spike rim flash

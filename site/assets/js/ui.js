@@ -4,7 +4,7 @@
 //   pre neuron (spike, trace, lane)        c1 teal
 //   post neuron / one neuron's spike       c2 coral
 //   activity & rate readouts               c1 teal
-//   membrane voltage v                     ink (neutral)
+//   membrane voltage v                     ink line / light ink fill (neutral)
 //   potentiation (+dw, LTP)                c5 green
 //   depression (-dw, LTD)                  c4 indigo
 //   Na+ (current, particles, m/h gates)    c2 coral

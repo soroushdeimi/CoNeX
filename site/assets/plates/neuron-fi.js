@@ -187,8 +187,9 @@ export function mount(root, ui) {
     const p = lifParams();
     const level = Math.max(0, Math.min(1, (heroV - p.v_rest) / (p.threshold - p.v_rest)));
     const yWater = yBot - level * (yBot - yRim);
-    ctx.fillStyle = flash > 0 ? pal.coral : pal.water;
-    ctx.globalAlpha = 0.82;
+    // a light tint of the voltage colour; the spike is the coral rim flash
+    ctx.fillStyle = pal.water;
+    ctx.globalAlpha = 0.18;
     ctx.fillRect(bx + 2, yWater, bw - 4, yBot - yWater);
     ctx.globalAlpha = 1;
     ctx.strokeStyle = pal.ink; ctx.lineWidth = 2;
@@ -208,7 +209,7 @@ export function mount(root, ui) {
     if (yBot - yWater >= 16) {
       ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       const vtxt = `v = ${heroV.toFixed(1)} mV`;
-      ctx.fillStyle = ui.color('paper');
+      ctx.fillStyle = pal.ink;
       ctx.fillText(vtxt, ui.fitText(ctx, vtxt, bx + 6, W), yWater + 4);
     }
     ctx.fillStyle = pal.muted; ctx.textAlign = 'center'; ctx.textBaseline = 'top';

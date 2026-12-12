@@ -19,7 +19,9 @@ export const meta = {
 const P = { ...DEFAULTS };
 const DT = 0.1;      // ms, fixed integration step (the CoNeX default used by the golden tests)
 const WINDOW = 100;  // ms of model time kept on screen (the rolling window)
-const MODEL_PER_SECOND = 100; // at 1x speed, 100 ms of model time per real second
+// 65 pA fires every ~6.8 ms, so 15 ms of model time per real second shows
+// ~2 spikes per second and the bucket fill stays readable at 1x.
+const MODEL_PER_SECOND = 15;
 
 export function mount(root, ui) {
   const { controls, figures, notes } = ui.layout(root);
@@ -39,8 +41,7 @@ export function mount(root, ui) {
   sec.appendChild(dtNote);
 
   const secI = ui.section(controls, 'Input current');
-  // 41 pA is just above the 40 pA rheobase: ~20 Hz, about 2 spikes per real second at 1x.
-  const cI = ui.slider(secI, { key: 'I', label: 'I (constant)', unit: 'pA', min: 0, max: 120, step: 1, value: 41.0 });
+  const cI = ui.slider(secI, { key: 'I', label: 'I (constant)', unit: 'pA', min: 0, max: 120, step: 1, value: 65.0 });
 
   function params() {
     return {
@@ -147,8 +148,10 @@ export function mount(root, ui) {
     // Water fill from v_rest up to the REAL current level.
     const level = bucketLevel(vNow, p);
     const yWater = yBot - level * (yBot - yRim);
-    ctx.fillStyle = splashing ? pal.coral : pal.water;
-    ctx.globalAlpha = 0.82;
+    // a light tint of the voltage colour, not a heavy ink block; the spike shows
+    // as the coral rim flash + spray, so the fill keeps its level story
+    ctx.fillStyle = pal.water;
+    ctx.globalAlpha = 0.18;
     ctx.fillRect(bx + 2, yWater, bw - 4, yBot - yWater);
     ctx.globalAlpha = 1;
     // animated surface ripple
@@ -207,9 +210,9 @@ export function mount(root, ui) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillText(`leak (v − v_rest)/τ = ${leak.toFixed(2)} mV/ms`, cx, yBot + 14);
 
-    // v readout inside the water (paper on the ink fill), clamped so it stays
-    // in the bucket even when the level is low.
-    ctx.fillStyle = ui.color('paper');
+    // v readout inside the water (ink on the light tint); clamped so it stays
+    // in the bucket when the level is low.
+    ctx.fillStyle = pal.ink;
     ctx.font = mono;
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(`v = ${vNow.toFixed(1)} mV`, bx + 8, Math.min(yWater + 4, yBot - 14));

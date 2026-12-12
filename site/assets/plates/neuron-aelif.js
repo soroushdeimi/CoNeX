@@ -158,8 +158,9 @@ export function mount(root, ui) {
     const yOf = (val) => yBot - ((val - p.v_rest) / (p.threshold - p.v_rest)) * (yBot - yRim);
     const level = Math.max(0, Math.min(1, (vNow - p.v_rest) / (p.threshold - p.v_rest)));
     const yWater = yBot - level * (yBot - yRim);
-    ctx.fillStyle = splashing ? pal.coral : pal.water;
-    ctx.globalAlpha = 0.82;
+    // a light tint of the voltage colour; the spike is the coral rim flash
+    ctx.fillStyle = pal.water;
+    ctx.globalAlpha = 0.18;
     ctx.fillRect(bx + 2, yWater, bw - 4, yBot - yWater);
     ctx.globalAlpha = 1;
     ctx.strokeStyle = pal.ink; ctx.lineWidth = 1.5;
@@ -192,9 +193,8 @@ export function mount(root, ui) {
     ctx.beginPath(); ctx.moveTo(cx, 44); ctx.lineTo(cx, yWater - 2); ctx.stroke();
     ctx.fillStyle = pal.tap; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
     ctx.fillText(`input R·I/τ = ${input.toFixed(2)} mV/ms`, cx, 34);
-    // v readout inside the water (paper on the ink fill), clamped so it stays
-    // in the bucket even when the level is low.
-    ctx.fillStyle = ui.color('paper'); ctx.font = mono;
+    // v readout inside the water (ink on the light tint)
+    ctx.fillStyle = pal.ink; ctx.font = mono;
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(`v = ${vNow.toFixed(1)} mV`, bx + 6, Math.min(yWater + 4, yBot - 14));
     // spike rim flash

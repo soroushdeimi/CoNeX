@@ -4,10 +4,10 @@ import {
   lifRheobase,
   bucketFlows,
   bucketLevel,
-  splashActive,
   lifNarration,
   dropletCount,
 } from '../js/models/neurons.js';
+import { eventVisible } from '../js/anim.js';
 
 export const meta = {
   id: 'neuron-lif',
@@ -51,9 +51,10 @@ export function mount(root, ui) {
   // --- live model state (the real LIF, stepped one dt at a time) ---
   let state = { v: params().v_rest };
   let t = 0;
-  let lastSpikeT = null;
+  let lastSpikeReal = -Infinity; // real ms; a spike flash is held for >= 150 ms
   const ring = []; // {t, v, spike} for the last WINDOW ms
   const rng = ui.rng(1); // seeded rng for the decorative droplets only
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
   function step() {
     const p = params();
@@ -61,7 +62,7 @@ export function mount(root, ui) {
     const r = lifStep(state, p, I, DT);
     state = { v: r.v };
     t += DT;
-    if (r.spike) lastSpikeT = t;
+    if (r.spike) lastSpikeReal = nowMs();
     ring.push({ t, v: r.v, spike: r.spike });
     while (ring.length && ring[0].t < t - WINDOW) ring.shift();
   }
@@ -69,7 +70,7 @@ export function mount(root, ui) {
   function reset() {
     state = { v: params().v_rest };
     t = 0;
-    lastSpikeT = null;
+    lastSpikeReal = -Infinity;
     ring.length = 0;
     drops.length = 0;
   }
@@ -128,7 +129,7 @@ export function mount(root, ui) {
       return;
     }
     const { input, leak } = bucketFlows({ R: p.R, I, tau: p.tau, v_rest: p.v_rest }, vNow);
-    const splashing = splashActive(t, lastSpikeT, 0.5);
+    const splashing = eventVisible(lastSpikeReal, nowMs());
     const pal = {
       ink: ui.color('ink'), muted: ui.color('muted'), rule: ui.color('rule'),
       water: ui.color('c1'), tap: ui.color('c3'), leak: ui.color('c4'), coral: ui.color('c2'),
@@ -304,7 +305,7 @@ export function mount(root, ui) {
     figI.draw([{ x: xs, y: ring.map(() => I), label: '', color: 'c3', style: 'line' }],
       { xRange: [t - WINDOW, t], yRange: [0, iTop], hlines: [{ y: ir, label: 'I_rheo' }] });
 
-    hero.narration(lifNarration({ v: state.v, p, I, splashing: splashActive(t, lastSpikeT, 0.5) }));
+    hero.narration(lifNarration({ v: state.v, p, I, splashing: eventVisible(lastSpikeReal, nowMs()) }));
   }
 
   function codeSnippet() {

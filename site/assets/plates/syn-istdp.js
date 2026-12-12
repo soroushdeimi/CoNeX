@@ -41,7 +41,9 @@ export function mount(root, ui) {
   let t = 0;
   const spikeTimes = []; // model time of each post spike
   const ring = []; // {t, rate, w}
-  let lastExc = 0, lastInh = 0; // 1 if the input fired this step (for the hero flash)
+  let lastExc = 0, lastInh = 0; // 1 if the input fired this step (used below)
+  let lastExcReal = -Infinity, lastInhReal = -Infinity; // held >= 150 ms for the flash
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
   function rate() {
     const lo = t - state.window;
@@ -58,6 +60,8 @@ export function mount(root, ui) {
     const pre = rng() < (state.f_pre * DT) / 1000 ? 1 : 0;
     const exc = rng() < (state.f_exc * DT) / 1000 ? 1 : 0;
     lastInh = pre; lastExc = exc;
+    if (pre) lastInhReal = nowMs();
+    if (exc) lastExcReal = nowMs();
     const decay = Math.exp(-DT / state.tau_syn);
     iExc = iExc * decay + exc * state.I_exc;
     iInh = iInh * decay + pre * w * state.I_inh;
@@ -84,6 +88,7 @@ export function mount(root, ui) {
     rng = M.mulberry32(state.seed);
     v = p.v_rest; w = state.w0; preT = 0; postT = 0; iExc = 0; iInh = 0;
     t = 0; spikeTimes.length = 0; ring.length = 0; lastExc = 0; lastInh = 0;
+    lastExcReal = -Infinity; lastInhReal = -Infinity;
   }
 
   function drawHero() {
@@ -118,8 +123,8 @@ export function mount(root, ui) {
       ctx.fillStyle = on ? color : muted;
       ctx.beginPath(); ctx.arc(x, y, on ? 9 : 6, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     };
-    node(inX, excY, c5, lastExc === 1);
-    node(inX, inhY, c2, lastInh === 1);
+    node(inX, excY, c5, A.eventVisible(lastExcReal, nowMs()));
+    node(inX, inhY, c2, A.eventVisible(lastInhReal, nowMs()));
     // post neuron: halo = how far above target it is firing
     const maxRate = Math.max(30, state.rho * 2);
     const over = A.clamp01(Math.max(0, last.rate - state.rho) / (maxRate - state.rho));

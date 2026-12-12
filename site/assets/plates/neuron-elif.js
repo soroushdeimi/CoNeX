@@ -1,5 +1,6 @@
-import { DEFAULTS, elifStep, elifExpTerm, elifPhaseLine, elifFixedPoints, elifNarration, dropletCount, splashActive } from '../js/models/neurons.js';
+import { DEFAULTS, elifStep, elifExpTerm, elifPhaseLine, elifFixedPoints, elifNarration, dropletCount } from '../js/models/neurons.js';
 import { computeTicks } from '../js/core.js';
+import { eventVisible } from '../js/anim.js';
 
 export const meta = {
   id: 'neuron-elif',
@@ -42,9 +43,10 @@ export function mount(root, ui) {
   // --- live model state (the real ELIF, stepped one dt at a time) ---
   let state = { v: params().v_rest };
   let t = 0;
-  let lastSpikeT = null;
+  let lastSpikeReal = -Infinity; // real ms; a spike flash is held for >= 150 ms
   const ring = []; // {t, v, spike} for the last WINDOW ms
   const rng = ui.rng(1); // seeded rng for the decorative droplets only
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
   function step() {
     const p = params();
@@ -52,7 +54,7 @@ export function mount(root, ui) {
     const r = elifStep(state, p, I, DT);
     state = { v: r.v };
     t += DT;
-    if (r.spike) lastSpikeT = t;
+    if (r.spike) lastSpikeReal = nowMs();
     ring.push({ t, v: r.v, spike: r.spike });
     while (ring.length && ring[0].t < t - WINDOW) ring.shift();
   }
@@ -60,7 +62,7 @@ export function mount(root, ui) {
   function reset() {
     state = { v: params().v_rest };
     t = 0;
-    lastSpikeT = null;
+    lastSpikeReal = -Infinity;
     ring.length = 0;
     drops.length = 0;
   }
@@ -154,7 +156,7 @@ export function mount(root, ui) {
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     // splashing is true only within 0.5 ms of a real spike (not on the first
     // frame, where v_rest can equal v_reset and the old test would misfire).
-    const splashing = splashActive(t, lastSpikeT, 0.5);
+    const splashing = eventVisible(lastSpikeReal, nowMs());
 
     // ---- left: phase line ----
     const split = W * 0.56;
@@ -348,7 +350,7 @@ export function mount(root, ui) {
     const ys = ring.map((s) => s.v);
     figV.draw([{ x: xs, y: ys, label: 'v', color: 'c1', style: 'line' }],
       { xRange: [t - WINDOW, t], hlines: [{ y: p.threshold, label: 'threshold' }] });
-    hero.narration(elifNarration({ v: state.v, p, I, splashing: splashActive(t, lastSpikeT, 0.5) }));
+    hero.narration(elifNarration({ v: state.v, p, I, splashing: eventVisible(lastSpikeReal, nowMs()) }));
   }
 
   function codeSnippet() {

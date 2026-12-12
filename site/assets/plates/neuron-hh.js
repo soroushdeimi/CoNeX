@@ -9,6 +9,7 @@ import {
   membranePolarity,
   hhNarration,
 } from '../js/models/hh.js';
+import { eventFlash } from '../js/anim.js';
 
 export const meta = {
   id: 'neuron-hh',
@@ -58,11 +59,12 @@ export function mount(root, ui) {
   const naParticles = [], kParticles = [];
   let naAcc = 0, kAcc = 0;
   let lastNow = 0;
-  let spikeGlow = 0; // 1 on a spike, decays each frame
+  let lastSpikeReal = -Infinity; // real ms; the spike glow is held for >= 150 ms
   // Smoothed gate values, used ONLY for the drawn flap angles (the numbers
   // shown are always the raw model sample).
   const sm = { m: 0, h: 0, n: 0 };
   const rng = ui.rng(1234);
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
   function reset() {
     state = hhInitialState(params());
@@ -73,7 +75,7 @@ export function mount(root, ui) {
     naParticles.length = 0;
     kParticles.length = 0;
     naAcc = 0; kAcc = 0;
-    spikeGlow = 0;
+    lastSpikeReal = -Infinity;
     sm.m = state.m; sm.h = state.h; sm.n = state.n;
   }
 
@@ -86,7 +88,7 @@ export function mount(root, ui) {
     state = { v: r.v, m: r.m, h: r.h, n: r.n };
     t += DT;
     last = { t, v: r.v, m: r.m, h: r.h, n: r.n, spike: r.spike };
-    if (r.spike) spikeGlow = 1;
+    if (r.spike) lastSpikeReal = nowMs();
     ring.push(last);
     while (ring.length && ring[0].t < t - WINDOW) ring.shift();
   }
@@ -165,14 +167,14 @@ export function mount(root, ui) {
     ctx.fillRect(0, yBot, W, H - yBot);
     ctx.globalAlpha = 1;
 
-    // spike glow along the membrane
-    if (spikeGlow > 0.01) {
+    // spike glow along the membrane (held 150 ms, then fades over 150 ms)
+    const glow = eventFlash(lastSpikeReal, nowMs(), 150, 150);
+    if (glow > 0.01) {
       ctx.strokeStyle = pal.na;
-      ctx.globalAlpha = 0.5 * spikeGlow;
+      ctx.globalAlpha = 0.5 * glow;
       ctx.lineWidth = 10;
       ctx.beginPath(); ctx.moveTo(0, bandMid); ctx.lineTo(W, bandMid); ctx.stroke();
       ctx.globalAlpha = 1;
-      spikeGlow *= 0.85; // fades over ~150 ms of real time
     }
 
     // lipid bilayer: two rows of head circles with tails

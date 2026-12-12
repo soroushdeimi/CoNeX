@@ -1,4 +1,5 @@
 import { DEFAULTS, simulate, lifStep, lifRateAnalytic } from '../js/models/neurons.js';
+import { eventFlash } from '../js/anim.js';
 
 export const meta = {
   id: 'neuron-fi',
@@ -120,7 +121,8 @@ export function mount(root, ui) {
   const HERO_SLOWDOWN = 40; // model ms advanced per real ms (slowed so spikes are visible)
   let heroV = P.v_rest;
   let lastReal = 0;
-  let flash = 0; // 0..1, decays after a spike
+  let flashReal = -Infinity; // real ms; the spike flash is held >= 150 ms
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
   function lifParams() {
     const b = base();
@@ -135,11 +137,10 @@ export function mount(root, ui) {
     while (modelMs >= HERO_DT && guard < 2000) {
       const r = lifStep({ v: heroV }, p, I, HERO_DT);
       heroV = r.v;
-      if (r.spike) flash = 1;
+      if (r.spike) flashReal = nowMs();
       modelMs -= HERO_DT;
       guard++;
     }
-    flash = Math.max(0, flash - dtReal * 4);
   }
 
   function drawHero(I) {
@@ -152,6 +153,7 @@ export function mount(root, ui) {
     };
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     const f = rateAt(I); // Hz at the current sweep current
+    const flash = eventFlash(flashReal, nowMs(), 150, 100);
 
     // ---- left: current dial (semicircle) ----
     const dcx = W * 0.26, dcy = H * 0.62, dr = Math.min(70, W * 0.16);

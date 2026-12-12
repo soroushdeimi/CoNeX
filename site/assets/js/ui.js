@@ -1,5 +1,6 @@
 // Shared UI + plotting API for the CoNeX site. See .worker/CONTRACT.md.
 import { encodeHash, decodeHash, rng, computeTicks, dataRange, fmtTick, formatValue, listenerList, clampTime, playerAdvance, playerInteger, playerShownTime, playerSpeedFromPos, playerPosFromSpeed, liveSteps, LIVE_MAX_STEPS, ease, readoutText, colorBarLabels } from './core.js';
+import { heldCaption } from './anim.js';
 
 const THEME_KEY = 'conex-theme';
 const SPEED_KEY = 'conex-speed';
@@ -1120,6 +1121,8 @@ export function hero(parent, { height = 320 } = {}) {
   const cap = document.createElement('figcaption');
   cap.className = 'ui-narration';
   st.fig.appendChild(cap);
+  let shown = null; // the held caption state {text, since}
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
   return {
     get canvas() { return st.canvas; },
     get ctx() { return st.ctx; },
@@ -1129,7 +1132,8 @@ export function hero(parent, { height = 320 } = {}) {
       return listeners.add(fn);
     },
     narration(text) {
-      cap.textContent = text;
+      shown = heldCaption(shown, text, nowMs());
+      if (cap.textContent !== shown.text) cap.textContent = shown.text;
     },
   };
 }

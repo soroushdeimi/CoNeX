@@ -1,4 +1,5 @@
 import { DEFAULTS, TABLE61, aelifStep, spikeTimes, firingStats, aelifNarration, dropletCount, patternReproduced } from '../js/models/neurons.js';
+import { eventVisible } from '../js/anim.js';
 
 export const meta = {
   id: 'neuron-aelif',
@@ -57,8 +58,9 @@ export function mount(root, ui) {
   // --- live model state (the real AELIF, stepped one dt at a time) ---
   let state = { v: params().v_rest, omega: 0.0 };
   let t = 0;
-  let lastSpikeT = null;
+  let lastSpikeReal = -Infinity; // real ms; a spike flash is held for >= 150 ms
   const ring = []; // {t, v, omega, spike} for the last WINDOW ms
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
   function step() {
     const p = params();
@@ -66,7 +68,7 @@ export function mount(root, ui) {
     const r = aelifStep(state, p, I, DT);
     state = { v: r.v, omega: r.omega };
     t += DT;
-    if (r.spike) lastSpikeT = t;
+    if (r.spike) lastSpikeReal = nowMs();
     ring.push({ t, v: r.v, omega: r.omega, spike: r.spike });
     while (ring.length && ring[0].t < t - WINDOW) ring.shift();
   }
@@ -74,7 +76,7 @@ export function mount(root, ui) {
   function reset() {
     state = { v: params().v_rest, omega: 0.0 };
     t = 0;
-    lastSpikeT = null;
+    lastSpikeReal = -Infinity;
     ring.length = 0;
   }
 
@@ -134,7 +136,7 @@ export function mount(root, ui) {
       adapt: ui.color('c4'), coral: ui.color('c2'),
     };
     const mono = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
-    const splashing = vNow <= p.v_reset + 1e-9;
+    const splashing = eventVisible(lastSpikeReal, nowMs());
 
     // ---- main bucket (v) on the left ----
     // Reserve a left margin wide enough for the level labels (measured), so they
@@ -266,7 +268,7 @@ export function mount(root, ui) {
     figV.draw([{ x: xs, y: ys, label: 'v', color: 'c1', style: 'line' }],
       { xRange: [t - WINDOW, t], hlines: [{ y: p.threshold, label: 'threshold' }] });
     figW.draw([{ x: xs, y: ws, label: 'w', color: 'c4', style: 'line' }], { xRange: [t - WINDOW, t] });
-    hero.narration(aelifNarration({ v: state.v, omega: state.omega, p, I, splashing: state.v <= p.v_reset + 1e-9 }));
+    hero.narration(aelifNarration({ v: state.v, omega: state.omega, p, I, splashing: eventVisible(lastSpikeReal, nowMs()) }));
   }
 
   function codeSnippet() {

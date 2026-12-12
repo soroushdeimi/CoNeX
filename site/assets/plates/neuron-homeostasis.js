@@ -5,6 +5,7 @@ import {
   makeVoltageHomeostasis,
   homeostasisNarration,
 } from '../js/models/neurons.js';
+import { eventVisible } from '../js/anim.js';
 
 export const meta = {
   id: 'neuron-homeostasis',
@@ -71,6 +72,8 @@ export function mount(root, ui) {
   // --- live model state: the real group, stepped one dt at a time ---
   let vs, thresholds, hos, rng, t, iteration;
   const spikeRing = []; // {t, j} for the last WINDOW ms (for the rate meter + raster)
+  const spikeReal = new Array(SIZE).fill(-Infinity); // real ms of each neuron's last spike
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : 0);
   let rateRing = [];    // {t, rate} rolling group rate (Hz)
   // Range of the control variable (threshold for activity, v for voltage) across
   // all neurons and time, so the per-neuron ticks are spread over the real range
@@ -95,6 +98,7 @@ export function mount(root, ui) {
     iteration = 0;
     spikeRing.length = 0;
     rateRing.length = 0;
+    spikeReal.fill(-Infinity);
     const init = type === 'activity' ? p.threshold : p.v_rest;
     ctrlMin = init;
     ctrlMax = init;
@@ -111,7 +115,7 @@ export function mount(root, ui) {
       const pj = type === 'activity' ? { ...p, threshold: thresholds[j] } : p;
       const r = lifStep({ v: vs[j] }, pj, I, DT);
       vs[j] = r.v;
-      if (r.spike) { groupSpikes++; spikeRing.push({ t, j }); }
+      if (r.spike) { groupSpikes++; spikeRing.push({ t, j }); spikeReal[j] = nowMs(); }
       if (type === 'activity') {
         thresholds[j] = hos[j].step(r.spike, thresholds[j], iteration);
       } else {
@@ -185,8 +189,8 @@ export function mount(root, ui) {
     for (let j = 0; j < SIZE; j++) {
       const cx = gx0 + (j % cols) * cellW + cellW / 2;
       const cy = gy0 + Math.floor(j / cols) * cellH + cellH / 2;
-      // flash if this neuron spiked in the last 0.5 ms of model time
-      const flashed = spikeRing.some((s) => s.j === j && s.t > t - 0.5);
+      // flash for >= 150 ms of real time after this neuron's spike
+      const flashed = eventVisible(spikeReal[j], nowMs());
       // fill level = v mapped to the circle (teal), flash coral on a spike
       const frac = Math.max(0, Math.min(1, (vs[j] - vLo) / (vHi - vLo)));
       ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2);

@@ -6,6 +6,39 @@
 export const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 export const lerp = (a, b, f) => a + (b - a) * f;
 
+// --- event persistence ------------------------------------------------------
+// A spike flash can be much shorter than a frame in model time, so every
+// one-off event is held in REAL time before it is allowed to disappear.
+export const EVENT_HOLD_MS = 150;
+export const CAPTION_HOLD_MS = 700;
+
+// True while an event that last happened at lastEventMs is still held at nowMs.
+export function eventVisible(lastEventMs, nowMs, holdMs = EVENT_HOLD_MS) {
+  if (!Number.isFinite(lastEventMs) || !Number.isFinite(nowMs)) return false;
+  const age = nowMs - lastEventMs;
+  return age >= 0 && age < holdMs;
+}
+
+// Flash strength: 1 for holdMs, then a linear fade over fadeMs, then 0.
+export function eventFlash(lastEventMs, nowMs, holdMs = EVENT_HOLD_MS, fadeMs = EVENT_HOLD_MS) {
+  if (!Number.isFinite(lastEventMs) || !Number.isFinite(nowMs)) return 0;
+  const age = nowMs - lastEventMs;
+  if (age < 0) return 0;
+  if (age < holdMs) return 1;
+  const f = 1 - (age - holdMs) / fadeMs;
+  return f > 0 ? f : 0;
+}
+
+// Caption hold: `candidate` replaces the shown caption only once the shown one
+// has had minMs of real time. Returns the state ({text, since}) to keep.
+export function heldCaption(state, candidate, nowMs, minMs = CAPTION_HOLD_MS) {
+  const now = Number.isFinite(nowMs) ? nowMs : 0;
+  if (!state || typeof state.text !== 'string') return { text: candidate, since: now };
+  if (candidate === state.text) return state;
+  if (now - state.since < minMs) return state;
+  return { text: candidate, since: now };
+}
+
 // --- syn-stdp ---------------------------------------------------------------
 
 // Halo brightness from a spike trace. A trace is ~0..1 right after a spike and

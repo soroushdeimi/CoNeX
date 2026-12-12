@@ -41,7 +41,8 @@
       "summary": "Weight patterns and currents for dense, sparse, one-to-one, conv2d, local2d, lateral and average-pool inputs.",
       "level": "core",
       "conex": ["SimpleDendriticInput", "SparseDendriticInput", "One2OneDendriticInput", "Conv2dDendriticInput", "Local2dDendriticInput", "LateralDendriticInput", "AveragePool2D"],
-      "learning_rules": []
+      "learning_rules": [],
+      "hidden": true
     }
   ]
 }

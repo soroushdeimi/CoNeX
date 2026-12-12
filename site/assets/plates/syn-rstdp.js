@@ -34,7 +34,7 @@ export function mount(root, ui) {
 
   ui.tryThis(figures, 'Try this: raise the <b>reward delay</b> and watch the weight change shrink — past about tau_c the reward arrives too late and the weight barely moves. Or hit <b>punishment (−1)</b> and watch the same causal pairing weaken instead of strengthen.');
 
-  const hero = ui.hero(figures, { height: 350 });
+  const hero = ui.hero(figures, { height: 430 });
   const weightPlot = ui.plot(figures, { height: 200, xLabel: 'time', xUnit: 's', yLabel: 'weight', yUnit: 'a.u.' });
   const dopPlot = ui.plot(figures, { height: 180, xLabel: 'time', xUnit: 'ms', yLabel: 'dopamine', yUnit: 'a.u.' });
   const eligPlot = ui.plot(figures, { height: 180, xLabel: 'time', xUnit: 'ms', yLabel: 'eligibility c', yUnit: 'a.u.' });
@@ -100,7 +100,8 @@ export function mount(root, ui) {
     const c4 = ui.color('c4'), c5 = ui.color('c5'), c6 = ui.color('c6');
     const ink = ui.color('ink'), muted = ui.color('muted');
     ctx.clearRect(0, 0, W, H);
-    const tl = timeline();
+    const center = T.activePeriodCenter(t, { period: state.period });
+    const tl = T.rstdpTimelineState(t, hist, { center, offset: state.offset, rewardDelay: state.rewardDelay, period: state.period });
     if (!tl) return;
     const { preT: preSpikeT, postT: postSpikeT, rewardT, windowStart, windowEnd, readout } = tl;
     const span = windowEnd - windowStart;
@@ -108,8 +109,11 @@ export function mount(root, ui) {
     const sx = (tt) => mL + ((tt - windowStart) / span) * (W - mL - mR);
     const inWin = (tt) => tt >= windowStart && tt <= windowEnd;
 
-    // lane geometry: line at y, curve band y+10 .. y+10+bandH
-    const preY = 66, postY = 138, cY = 200, dopY = 258, bandH = 34;
+    // lane geometry: line at y, curve band y+10 .. y+10+bandH. On phones the
+    // lanes move down so the fixed read-out panel has the top band to itself.
+    const topOffset = W < 500 ? 70 : 0;
+    const preY = 66 + topOffset, postY = 138 + topOffset;
+    const cY = 200 + topOffset, dopY = 258 + topOffset, bandH = 34;
     const bandTop = (y) => y + 10, bandBot = (y) => y + 10 + bandH;
 
     // --- cumulative readout (top): w and Δw since start ---
@@ -251,25 +255,32 @@ export function mount(root, ui) {
       ctx.fillText(`reward (${state.rewardDelay} ms)`, Math.max(mL, Math.min(W - mR, rx)), preY - 30);
     }
 
-    // --- reward read-out: dot on the c curve + box with the real numbers ---
-    const drawReadout = (ro, dim) => {
-      if (!ro || !inWin(ro.t)) return;
-      const rx = sx(ro.t);
-      const a = cMax > 0 ? ro.cLeft / cMax : 0;
+    // --- reward read-out: one fixed panel with the last reward's numbers. The
+    // dot + dashed line mark it only while it lies in the shown window. ---
+    const readoutLines = (ro) => [
+      `at the reward: c left ${T.fmt4(ro.cLeft)} × dopamine ${T.fmt4(ro.dopPeak)}`,
+      `→ ${ro.stepDw >= 0 ? '+' : ''}${T.fmt4(ro.stepDw)} this step`,
+      `total from this reward: ${ro.total >= 0 ? '+' : ''}${T.fmt4(ro.total)}`,
+    ];
+    if (readout && inWin(readout.t)) {
+      const rx = sx(readout.t);
+      const a = cMax > 0 ? readout.cLeft / cMax : 0;
       const ry = bandBot(cY) - Math.max(0, Math.min(1, a)) * bandH;
       ctx.save();
-      if (dim) ctx.globalAlpha = 0.45;
       ctx.setLineDash([4, 3]); ctx.strokeStyle = ink; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(rx, preY - 16); ctx.lineTo(rx, bandBot(dopY)); ctx.stroke();
       ctx.fillStyle = c3;
       ctx.beginPath(); ctx.arc(rx, ry, 4, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
-      const l1 = `at the reward: c left ${T.fmt4(ro.cLeft)} × dopamine ${T.fmt4(ro.dopPeak)}`;
-      const l2 = `→ ${ro.stepDw >= 0 ? '+' : ''}${T.fmt4(ro.stepDw)} this step`;
-      const l3 = `total from this reward: ${ro.total >= 0 ? '+' : ''}${T.fmt4(ro.total)}`;
-      labelBox(W - mR - 250, 34, [l1, l2, l3], ink, dim, muted);
-    };
-    if (readout) drawReadout(readout, false);
+    }
+    // keep the last reward's panel up until the next reward replaces it
+    const prevTl = center > 0
+      ? T.rstdpTimelineState(t, hist, { center: center - state.period, offset: state.offset, rewardDelay: state.rewardDelay, period: state.period })
+      : null;
+    const panelRo = readout || (prevTl && prevTl.readout);
+    // wide: below the time axis, clear of the reward label; phone: top band
+    const panelY = W < 500 ? 34 : hero.height - 76;
+    if (panelRo) labelBox(W - mR - 250, panelY, readoutLines(panelRo), ink, false, muted);
 
     // --- x-axis: model time in the window ---
     ctx.strokeStyle = muted; ctx.lineWidth = 1;

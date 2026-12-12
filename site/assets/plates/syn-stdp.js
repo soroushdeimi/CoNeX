@@ -270,59 +270,42 @@ export function mount(root, ui) {
         ctx.stroke();
       }
     }
-    // --- read-out: the second spike reads the OTHER trace ---
-    const drawReadout = (ro, dim) => {
-      if (!ro || !inWin(ro.t)) return;
-      const rx = sx(ro.t);
-      const ry = ro.kind === 'post' ? preY : postY; // dot on the OTHER trace
-      const ryTrace = traceTop(ry) + (1 - ro.trace) * traceH;
+    // --- read-out: the second spike reads the OTHER trace. One fixed panel,
+    // updated once per pairing; between pairings it keeps the last pairing's
+    // numbers (no second, dimmed box). ---
+    const readoutLines = (ro) => {
+      if (ro.kind === 'post') {
+        return [
+          `post spike reads pre_trace = ${P.fmt4(ro.trace)}`,
+          `Δw = a+·${P.fmt4(ro.trace)} = ${ro.dw >= 0 ? '+' : ''}${P.fmt4(ro.dw)}`,
+        ];
+      }
+      if (ro.kind === 'pre') {
+        return [
+          `pre spike reads post_trace = ${P.fmt4(ro.trace)}`,
+          `Δw = −a−·${P.fmt4(ro.trace)} = ${P.fmt4(ro.dw)}`,
+        ];
+      }
+      return ['pre and post fire together', `Δw = ${ro.dw >= 0 ? '+' : ''}${P.fmt4(ro.dw)}`];
+    };
+    if (readout && inWin(readout.t)) {
+      const rx = sx(readout.t);
+      const ry = readout.kind === 'post' ? preY : postY; // dot on the OTHER trace
+      const ryTrace = traceTop(ry) + (1 - readout.trace) * traceH;
       ctx.save();
-      if (dim) ctx.globalAlpha = 0.45;
       ctx.setLineDash([4, 3]); ctx.strokeStyle = ink; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(rx, preY - 16); ctx.lineTo(rx, traceBot(postY)); ctx.stroke();
-      ctx.restore();
-      ctx.save();
-      if (dim) ctx.globalAlpha = 0.45;
-      ctx.fillStyle = ro.kind === 'post' ? c1 : c2;
+      ctx.fillStyle = readout.kind === 'post' ? c1 : c2;
       ctx.beginPath(); ctx.arc(rx, ryTrace, 4, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
-      let l1, l2;
-      if (ro.kind === 'post') {
-        l1 = `post spike reads pre_trace = ${P.fmt4(ro.trace)}`;
-        l2 = `Δw = a+·${P.fmt4(ro.trace)} = ${ro.dw >= 0 ? '+' : ''}${P.fmt4(ro.dw)}`;
-      } else if (ro.kind === 'pre') {
-        l1 = `pre spike reads post_trace = ${P.fmt4(ro.trace)}`;
-        l2 = `Δw = −a−·${P.fmt4(ro.trace)} = ${P.fmt4(ro.dw)}`;
-      } else {
-        l1 = 'pre and post fire together';
-        l2 = `Δw = ${ro.dw >= 0 ? '+' : ''}${P.fmt4(ro.dw)}`;
-      }
-      // fixed panel; the dot + dashed line point to it
-      labelBox(roBoxX, roBoxY, [l1, l2], ink, dim, muted);
-    };
-    // the previous pairing's readout, dimmed, until the current update arrives
-    // (its dot is out of the window, so it is shown as a fixed box, not at a dot)
-    if (!readout) {
+      labelBox(roBoxX, roBoxY, readoutLines(readout), ink, false, muted);
+    } else {
       const j = preSpikeT / PERIOD;
       const prevCenter = preSpikeT - PERIOD;
       const prevOff = state.sweep ? P.sweepOffsetAt(j - 1) : state.offset;
       const prevRo = P.readoutAt(hist, prevCenter + Math.max(0, prevOff));
-      if (prevRo) {
-        let l1, l2;
-        if (prevRo.kind === 'post') {
-          l1 = `post spike read pre_trace = ${P.fmt4(prevRo.trace)}`;
-          l2 = `Δw = a+·${P.fmt4(prevRo.trace)} = ${prevRo.dw >= 0 ? '+' : ''}${P.fmt4(prevRo.dw)}`;
-        } else if (prevRo.kind === 'pre') {
-          l1 = `pre spike read post_trace = ${P.fmt4(prevRo.trace)}`;
-          l2 = `Δw = −a−·${P.fmt4(prevRo.trace)} = ${P.fmt4(prevRo.dw)}`;
-        } else {
-          l1 = 'pre and post fired together';
-          l2 = `Δw = ${prevRo.dw >= 0 ? '+' : ''}${P.fmt4(prevRo.dw)}`;
-        }
-        labelBox(roBoxX, roBoxY, [l1, l2], ink, true, muted);
-      }
+      if (prevRo) labelBox(roBoxX, roBoxY, readoutLines(prevRo), ink, false, muted);
     }
-    if (readout) drawReadout(readout, false);
 
     // Δt label in a light box, fully above the arrow (box bottom >= 4 px above
     // the arrow line). Drawn after the read-out so it sits on top of the dashed
@@ -334,7 +317,7 @@ export function mount(root, ui) {
     let dtCx = arrowMid;
     if (readout && inWin(readout.t)) {
       const lineX = sx(readout.t);
-      if (Math.abs(lineX - arrowMid) < dtW / 2 + 6) dtCx = lineX - dtW / 2 - 10; // clear of the line
+      if (Math.abs(lineX - arrowMid) < dtW / 2 + 6) dtCx = lineX - dtW / 2 - 14; // clear of the line
     }
     dtCx = Math.max(mL + dtW / 2 + dtPad, Math.min(W - mR - dtW / 2 - dtPad, dtCx));
     const dtBottom = ay - 4; // box bottom, 4 px above the arrow line
@@ -399,9 +382,11 @@ export function mount(root, ui) {
     // whole-run weight auto-zoomed around the data (w0 stays as a dashed line)
     const runX = hist.map((r) => r.t / 1000);
     const runY = hist.map((r) => r.w);
-    let rMin = Math.min(state.w0, ...runY), rMax = Math.max(state.w0, ...runY);
-    const rPad = Math.max(0.002, (rMax - rMin) * 0.15);
-    weightPlot.draw([{ x: runX, y: runY, label: 'weight', color: 'ink' }], { xRange: [0, Math.max(0.5, t / 1000)], yRange: [rMin - rPad, rMax + rPad], hlines: [{ y: state.w0, label: 'w0' }] });
+    weightPlot.draw([{ x: runX, y: runY, label: 'weight', color: 'ink' }], {
+      xRange: [0, Math.max(0.5, t / 1000)],
+      yRange: P.weightRange(state.w0, runY),
+      hlines: [{ y: state.w0, label: 'w0' }],
+    });
   }
 
   function onFrame(rt) {
